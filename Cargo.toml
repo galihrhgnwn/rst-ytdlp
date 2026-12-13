@@ -1,0 +1,36 @@
+[package]
+name = "rst-ytdlp"
+version = "0.1.0"
+edition = "2021"
+description = "A fast YouTube downloader written in Rust. YouTube-only CLI, inspired by yt-dlp."
+authors = ["Magalih Irham Gunawan <mirhamgunawan@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/galihrhgnwn/rst-ytdlp"
+keywords = ["youtube", "downloader", "ytdl", "cli", "video"]
+categories = ["command-line-utilities", "multimedia"]
+rust-version = "1.75"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+indicatif = "0.17"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls",
+    "json",
+    "gzip",
+    "cookies",
+    "stream",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

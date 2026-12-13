@@ -1,0 +1,9 @@
+/target
+*.mp4
+*.webm
+*.mp3
+*.m4a
+*.opus
+*.part.*
+.idea
+*.swp

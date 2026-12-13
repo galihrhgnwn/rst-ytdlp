@@ -1,0 +1,117 @@
+# rst-ytdlp
+
+A fast YouTube downloader written in Rust. YouTube-only command line tool, inspired by `yt-dlp`.
+
+> **Note:** this project is a from-scratch Rust implementation that focuses on YouTube only. It is **not** a fork of yt-dlp (which is Python and supports dozens of sites). A big thank-you to the yt-dlp team for the reverse-engineering work and format semantics that made this kind of tool possible.
+
+## Features
+
+- Fetches video information through YouTube's InnerTube API (Android client)
+- Returns direct stream URLs, no JavaScript deciphering required for the supported clients
+- List every available format for a video
+- Downloads the best video + audio pair and merges them with ffmpeg
+- Extracts audio and converts to mp3 / m4a / opus / flac / wav
+- Chooses a maximum resolution with `-f 720` etc.
+- Progress bars, quiet mode, verbose mode
+- YouTube-only by design: one site, done well
+
+## Requirements
+
+- Rust 1.75 or newer
+- `ffmpeg` on `PATH` (only needed for merging or audio conversion; set `FFMPEG_PATH` to point at a specific binary)
+- Network access to `youtube.com`
+
+## Build
+
+```sh
+cargo build --release
+```
+
+The binary is written to `target/release/rst-ytdlp`. You can copy it anywhere:
+
+```sh
+install -m755 target/release/rst-ytdlp ~/.local/bin/
+```
+
+## Usage
+
+```
+Usage: rst-ytdlp [OPTIONS] <URL>
+
+Arguments:
+  <URL>  Video URL or ID
+
+Options:
+  -o, --output <OUTPUT>            Output file path (default: "<title>.<ext>" in the current directory)
+  -x, --extract-audio              Extract audio only
+      --audio-format <AUDIO_FORMAT>  Target audio container: mp3, m4a, opus, flac, wav [default: mp3]
+  -f, --format <FORMAT>            Preferred video height in pixels (e.g. 720, 1080). Default: highest available
+      --list-formats                Only list the available formats and exit
+      --no-merge                    Do not merge video and audio with ffmpeg; save the streams separately
+  -q, --quiet                      Do not render a progress bar
+  -v, --verbose                    Print extra diagnostics
+  -h, --help                       Print help
+  -V, --version                    Print version
+```
+
+### Examples
+
+Download the best quality:
+
+```sh
+rst-ytdlp "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+List all available formats:
+
+```sh
+rst-ytdlp --list-formats jNQXAC9IVRw
+```
+
+Download at most 720p:
+
+```sh
+rst-ytdlp -f 720 "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Extract audio as MP3:
+
+```sh
+rst-ytdlp -x "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Extract audio as M4A:
+
+```sh
+rst-ytdlp -x --audio-format m4a "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Keep the video and audio streams separate (no merge):
+
+```sh
+rst-ytdlp --no-merge "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Choose the output file name:
+
+```sh
+rst-ytdlp -o myvideo "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+## How it works
+
+1. **Warm up the cookie jar.** The tool visits the watch page first (with browser-like headers) so the session is treated as a normal client.
+2. **Ask InnerTube for the player response.** A POST to `youtubei/v1/player` with the Android client identifier and the public API key that ships with the YouTube app returns the video metadata and stream list.
+3. **Pick streams.** Clean progressive formats (video + audio in one file) and adaptive formats (separate video / audio tracks) are ranked; the best match for the requested settings is selected.
+4. **Download.** The selected stream(s) are streamed to disk with a progress bar.
+5. **Merge / convert.** If a video and an audio track were downloaded separately, ffmpeg copies them into a single MP4. For audio-only mode, ffmpeg transcodes to the requested container.
+
+## References
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) - inspiration and format semantics
+- [rustube](https://github.com/DzenanJupic/rustube) and [rusty_ytdl](https://github.com/Mithronn/rusty-ytdl) - helpful prior art in Rust
+- YouTube InnerTube API (undocumented, reverse-engineered by the community)
+
+## License
+
+MIT
