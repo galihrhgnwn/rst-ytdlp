@@ -4,40 +4,50 @@
 pub fn parse_video_id(input: &str) -> Option<String> {
     let input = input.trim();
 
-    // https://www.youtube.com/watch?v=ID&...
+    // Path-style urls: youtu.be/ID, shorts/ID, embed/ID, live/ID.
+    const PATH_MARKERS: [&str; 4] = ["youtu.be/", "shorts/", "embed/", "live/"];
+    for marker in PATH_MARKERS {
+        if let Some(pos) = input.find(marker) {
+            if let Some(id) = take_video_id(&input[pos + marker.len()..]) {
+                return Some(id);
+            }
+        }
+    }
+
+    // Query-style url: watch?v=ID.
     if let Some(pos) = input.find("v=") {
-        let rest = &input[pos + 2..];
-        let id: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if id.len() == 11 {
+        if let Some(id) = take_video_id(&input[pos + 2..]) {
             return Some(id);
         }
     }
 
-    // https://youtu.be/ID
-    if let Some(pos) = input.find("youtu.be/") {
-        let rest = &input[pos + "youtu.be/".len()..];
-        let id: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
-        if id.len() == 11 {
-            return Some(id);
-        }
-    }
-
-    // Bare id
-    if input.len() == 11
-        && input
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
-    {
+    // Bare id.
+    if is_video_id(input) {
         return Some(input.to_string());
     }
 
     None
+}
+
+/// Take the leading run of video-id characters, returning it when it is
+/// exactly 11 characters long.
+fn take_video_id(s: &str) -> Option<String> {
+    let id: String = s
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if id.len() == 11 {
+        Some(id)
+    } else {
+        None
+    }
+}
+
+/// True when the string is exactly an 11-character video id.
+fn is_video_id(s: &str) -> bool {
+    s.len() == 11
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Replace characters that are invalid in filenames.
