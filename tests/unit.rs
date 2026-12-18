@@ -3,6 +3,7 @@
 //! These cover pure logic only (parsing, sanitizing, format selection,
 //! model deserialization) so they run offline and fast.
 
+use rst_ytdlp::dl::{backoff_delay, is_retryable_status};
 use rst_ytdlp::fmt::{pick_audio, pick_combined, pick_video};
 use rst_ytdlp::model::{Format, PlayerResponse, StreamingData, VideoDetails};
 use rst_ytdlp::util::{format_bytes, format_duration, parse_video_id, sanitize_filename};
@@ -330,4 +331,22 @@ fn pick_combined_prefers_requested() {
     let c = pick_combined(&p, Some(720)).unwrap();
     assert!(c.is_combined());
     assert_eq!(c.height, Some(360)); // only combined option
+}
+
+#[test]
+fn retry_status_classification() {
+    assert!(is_retryable_status(429));
+    assert!(is_retryable_status(500));
+    assert!(is_retryable_status(503));
+    assert!(!is_retryable_status(200));
+    assert!(!is_retryable_status(404));
+    assert!(!is_retryable_status(403));
+}
+
+#[test]
+fn retry_backoff_grows_exponentially() {
+    assert_eq!(backoff_delay(0), 1);
+    assert_eq!(backoff_delay(1), 2);
+    assert_eq!(backoff_delay(2), 4);
+    assert_eq!(backoff_delay(6), 16);
 }

@@ -1,10 +1,27 @@
 //! Streaming download with a progress bar.
+//!
+//! Transient failures, such as rate limiting or server hiccups, are retried
+//! with exponential backoff so long downloads survive brief interruptions.
 
 use std::path::Path;
+use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
 use tokio::io::AsyncWriteExt;
+
+/// Maximum number of attempts for downloading a single stream.
+const MAX_ATTEMPTS: usize = 3;
+
+/// True when an HTTP status indicates a transient failure worth retrying.
+pub fn is_retryable_status(status: u16) -> bool {
+    status == 429 || (500..=599).contains(&status)
+}
+
+/// Backoff delay in seconds for a given failed attempt (0-based).
+pub fn backoff_delay(attempt: usize) -> u64 {
+    1u64 << attempt.min(4)
+}
 
 /// Download `url` to `dest`. Returns the number of bytes written.
 pub async fn download(
@@ -13,13 +30,51 @@ pub async fn download(
     dest: &Path,
     quiet: bool,
 ) -> Result<u64> {
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .context("download request failed")?
-        .error_for_status()
-        .context("download request returned an error status")?;
+    let mut attempt = 0usize;
+    let resp = loop {
+        let resp = match client.get(url).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                if attempt + 1 < MAX_ATTEMPTS {
+                    attempt += 1;
+                    if !quiet {
+                        eprintln!(
+                            "[rst-ytdlp] request failed (attempt {}): {}; retrying",
+                            attempt, e
+                        );
+                    }
+                    tokio::time::sleep(Duration::from_secs(backoff_delay(attempt - 1))).await;
+                    continue;
+                }
+                return Err(anyhow!(e).context("download request failed"));
+            }
+        };
+
+        let status = resp.status();
+        if is_retryable_status(status.as_u16()) && attempt + 1 < MAX_ATTEMPTS {
+            attempt += 1;
+            let wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or_else(|| backoff_delay(attempt - 1))
+                .min(30);
+            if !quiet {
+                eprintln!(
+                    "[rst-ytdlp] server responded {} (attempt {}); retrying in {}s",
+                    status, attempt, wait
+                );
+            }
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            continue;
+        }
+
+        break resp
+            .error_for_status()
+            .context("download request returned an error status")?;
+    };
+
     let total = resp.content_length().unwrap_or(0);
 
     let pb = if quiet {
