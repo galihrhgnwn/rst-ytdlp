@@ -13,6 +13,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Extracts audio and converts to mp3 / m4a / opus / flac / wav
 - Chooses a maximum resolution with `-f 720` etc.
 - Progress bars, quiet mode, verbose mode
+- `--simulate` previews the download plan without writing any files
 - YouTube-only by design: one site, done well
 
 ## Requirements
@@ -48,6 +49,7 @@ Options:
   -f, --format <FORMAT>            Preferred video height in pixels (e.g. 720, 1080). Default: highest available
       --list-formats                Only list the available formats and exit
       --no-merge                    Do not merge video and audio with ffmpeg; save the streams separately
+      --simulate                    Print what would be downloaded without writing any files
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -90,6 +92,12 @@ Keep the video and audio streams separate (no merge):
 
 ```sh
 rst-ytdlp --no-merge "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Preview a download without writing files:
+
+```sh
+rst-ytdlp --simulate "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 Choose the output file name:

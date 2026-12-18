@@ -8,6 +8,7 @@ mod dl;
 mod fmt;
 mod merge;
 mod model;
+mod plan;
 mod util;
 
 #[derive(Parser)]
@@ -45,6 +46,10 @@ struct Cli {
     #[arg(long)]
     no_merge: bool,
 
+    /// Print what would be downloaded without writing any files
+    #[arg(long)]
+    simulate: bool,
+
     /// Do not render a progress bar
     #[arg(short, long)]
     quiet: bool,
@@ -73,6 +78,20 @@ async fn main() -> Result<()> {
 
     if cli.list_formats {
         fmt::print_formats(&player);
+        return Ok(());
+    }
+
+    if cli.simulate {
+        let plan = plan::build_plan(
+            cli.extract_audio,
+            &cli.audio_format,
+            cli.no_merge,
+            cli.format,
+            &player,
+            &details,
+            |ext| output_path(&cli, &details, ext),
+        )?;
+        plan.print();
         return Ok(());
     }
 

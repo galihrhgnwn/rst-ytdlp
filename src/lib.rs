@@ -8,4 +8,5 @@ pub mod dl;
 pub mod fmt;
 pub mod merge;
 pub mod model;
+pub mod plan;
 pub mod util;
