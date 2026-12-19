@@ -15,6 +15,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Progress bars, quiet mode, verbose mode
 - `--simulate` previews the download plan without writing any files
 - `--batch-file` downloads many videos from a list in one run
+- `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - YouTube-only by design: one site, done well
 
 ## Requirements
@@ -44,7 +45,7 @@ Arguments:
   [URL]  Video URL or ID (omit when using --batch-file)
 
 Options:
-  -o, --output <OUTPUT>            Output file path (default: "<title>.<ext>" in the current directory)
+  -o, --output <OUTPUT>            Output file path or template (default: "<title>.<ext>" in the current directory)
   -x, --extract-audio              Extract audio only
       --audio-format <AUDIO_FORMAT>  Target audio container: mp3, m4a, opus, flac, wav [default: mp3]
   -f, --format <FORMAT>            Preferred video height in pixels (e.g. 720, 1080). Default: highest available
@@ -115,6 +116,16 @@ Choose the output file name:
 ```sh
 rst-ytdlp -o myvideo "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+Use an output template to name files from video metadata:
+
+```sh
+rst-ytdlp -o "%(title)s.%(ext)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and `%(ext)s`.
+When combining `--output` with `--batch-file`, use a template so every video
+gets its own filename, for example `%(id)s.%(ext)s`.
 
 ## How it works
 

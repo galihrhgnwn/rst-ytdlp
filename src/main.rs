@@ -27,7 +27,8 @@ struct Cli {
     #[arg(long, value_name = "FILE")]
     batch_file: Option<PathBuf>,
 
-    /// Output file path (default: "<title>.<ext>" in the current directory)
+    /// Output file path or template (default: "<title>.<ext>" in the current directory).
+    /// Supports %(title)s, %(id)s, %(uploader)s, and %(ext)s placeholders.
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -71,8 +72,12 @@ async fn main() -> Result<()> {
         std::env::set_var("RUST_LOG", "info");
     }
 
-    if cli.batch_file.is_some() && cli.output.is_some() {
-        bail!("--output cannot be combined with --batch-file until output name templates are implemented");
+    if cli.batch_file.is_some() {
+        if let Some(p) = &cli.output {
+            if !util::has_template_placeholder(&p.to_string_lossy()) {
+                bail!("--output must contain a template placeholder (such as %(id)s) when used with --batch-file");
+            }
+        }
     }
 
     let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
@@ -141,6 +146,9 @@ async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<(
 /// Resolve the final output path for a given extension.
 fn output_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
     match &cli.output {
+        Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
+            util::expand_output_template(&p.to_string_lossy(), details, ext),
+        ),
         Some(p) if p.extension().is_some() => p.clone(),
         Some(p) => p.with_extension(ext),
         None => PathBuf::from(format!(
@@ -290,6 +298,34 @@ mod tests {
                 "https://youtu.be/jNQXAC9IVRw".to_string(),
                 "jNQXAC9IVRw".to_string()
             ]
+        );
+    }
+
+    fn sample_details() -> model::VideoDetails {
+        model::VideoDetails {
+            video_id: "jNQXAC9IVRw".to_string(),
+            title: "Me at the zoo".to_string(),
+            author: "jawed".to_string(),
+            length_seconds: "19".to_string(),
+            view_count: None,
+        }
+    }
+
+    #[test]
+    fn output_path_expands_templates() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(title)s-%(id)s.%(ext)s"]);
+        assert_eq!(
+            output_path(&cli, &sample_details(), "mp4"),
+            PathBuf::from("Me at the zoo-jNQXAC9IVRw.mp4")
+        );
+    }
+
+    #[test]
+    fn output_path_adds_extension_to_literal_name() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "custom"]);
+        assert_eq!(
+            output_path(&cli, &sample_details(), "mp4"),
+            PathBuf::from("custom.mp4")
         );
     }
 }

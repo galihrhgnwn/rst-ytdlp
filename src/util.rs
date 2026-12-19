@@ -1,5 +1,6 @@
 //! Small helpers shared across the crate.
 
+use crate::model::VideoDetails;
 use anyhow::{bail, Context, Result};
 use std::path::Path;
 
@@ -119,4 +120,24 @@ pub fn read_batch_file(path: &Path) -> Result<Vec<String>> {
         bail!("batch file {} contains no entries", path.display());
     }
     Ok(entries)
+}
+
+/// True when the string contains an output template placeholder such as
+/// `%(title)s`.
+pub fn has_template_placeholder(template: &str) -> bool {
+    template.contains("%(") && template.contains(")s")
+}
+
+/// Expand an output template against video details.
+///
+/// Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and
+/// `%(ext)s`. Unknown placeholders are left untouched. Substituted title
+/// and uploader values are sanitized for filename safety.
+pub fn expand_output_template(template: &str, details: &VideoDetails, ext: &str) -> String {
+    let mut out = template.to_string();
+    out = out.replace("%(title)s", &sanitize_filename(&details.title));
+    out = out.replace("%(id)s", &sanitize_filename(&details.video_id));
+    out = out.replace("%(uploader)s", &sanitize_filename(&details.author));
+    out = out.replace("%(ext)s", ext);
+    out
 }

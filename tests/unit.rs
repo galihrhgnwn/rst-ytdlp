@@ -7,7 +7,8 @@ use rst_ytdlp::dl::{backoff_delay, is_retryable_status};
 use rst_ytdlp::fmt::{pick_audio, pick_combined, pick_video};
 use rst_ytdlp::model::{Format, PlayerResponse, StreamingData, VideoDetails};
 use rst_ytdlp::util::{
-    format_bytes, format_duration, parse_video_id, read_batch_file, sanitize_filename,
+    expand_output_template, format_bytes, format_duration, has_template_placeholder,
+    parse_video_id, read_batch_file, sanitize_filename,
 };
 
 // ---------------------------------------------------------------------------
@@ -382,4 +383,49 @@ fn retry_backoff_grows_exponentially() {
     assert_eq!(backoff_delay(1), 2);
     assert_eq!(backoff_delay(2), 4);
     assert_eq!(backoff_delay(6), 16);
+}
+
+#[test]
+fn output_template_placeholder_detection() {
+    assert!(has_template_placeholder("%(title)s.%(ext)s"));
+    assert!(!has_template_placeholder("plain.mp4"));
+    assert!(!has_template_placeholder(""));
+}
+
+#[test]
+fn output_template_expansion() {
+    let details = VideoDetails {
+        video_id: "jNQXAC9IVRw".to_string(),
+        title: "Me at the zoo".to_string(),
+        author: "jawed".to_string(),
+        length_seconds: "19".to_string(),
+        view_count: None,
+    };
+    assert_eq!(
+        expand_output_template("%(title)s.%(ext)s", &details, "mp4"),
+        "Me at the zoo.mp4"
+    );
+    assert_eq!(
+        expand_output_template("%(id)s-%(uploader)s", &details, "webm"),
+        "jNQXAC9IVRw-jawed"
+    );
+    assert_eq!(
+        expand_output_template("vid-%(nope)s", &details, "mp4"),
+        "vid-%(nope)s"
+    );
+}
+
+#[test]
+fn output_template_sanitizes_substitutions() {
+    let details = VideoDetails {
+        video_id: "jNQXAC9IVRw".to_string(),
+        title: "Weird / Title: Part 1?".to_string(),
+        author: "a|b".to_string(),
+        length_seconds: "19".to_string(),
+        view_count: None,
+    };
+    assert_eq!(
+        expand_output_template("%(title)s - %(uploader)s", &details, "mp4"),
+        "Weird _ Title_ Part 1_ - a_b"
+    );
 }
