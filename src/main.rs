@@ -9,6 +9,7 @@ mod fmt;
 mod merge;
 mod model;
 mod plan;
+mod playlist;
 mod util;
 
 #[derive(Parser)]
@@ -19,7 +20,9 @@ mod util;
     long_about = "rst-ytdlp is a YouTube-only downloader written in Rust.\nIt fetches video info through YouTube's InnerTube API and downloads the\nbest available streams, optionally merging them with ffmpeg."
 )]
 struct Cli {
-    /// Video URL or ID. Leave out when using --batch-file.
+    /// Video URL, video ID, playlist URL, or playlist ID. Playlists are
+    /// expanded to their videos automatically. Leave out when using
+    /// --batch-file.
     url: Option<String>,
 
     /// Read video URLs or IDs from a file, one per line. Blank lines
@@ -137,6 +140,7 @@ async fn main() -> Result<()> {
 
     let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
     let client = api::http_client().context("failed to build HTTP client")?;
+    let inputs = expand_playlists(&client, inputs).await?;
 
     for (i, input) in inputs.iter().enumerate() {
         if inputs.len() > 1 && !cli.quiet {
@@ -156,6 +160,25 @@ fn resolve_inputs(url: Option<&str>, batch_file: Option<&Path>) -> Result<Vec<St
         (Some(u), None) => Ok(vec![u.to_string()]),
         (None, Some(path)) => util::read_batch_file(path),
     }
+}
+
+/// Expand any playlist inputs into the video ids they contain.
+///
+/// A playlist URL or playlist id is resolved through the InnerTube "next"
+/// endpoint, which returns the full list of videos with pagination. Single
+/// video inputs are passed through unchanged.
+async fn expand_playlists(client: &reqwest::Client, inputs: Vec<String>) -> Result<Vec<String>> {
+    let mut expanded = Vec::new();
+    for input in inputs {
+        match util::parse_playlist_id(&input) {
+            Some(list_id) => {
+                let ids = playlist::fetch_playlist_video_ids(client, &list_id).await?;
+                expanded.extend(ids);
+            }
+            None => expanded.push(input),
+        }
+    }
+    Ok(expanded)
 }
 
 /// Run the full pipeline for one video URL or ID.

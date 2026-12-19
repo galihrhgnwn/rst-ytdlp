@@ -15,7 +15,7 @@ const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Public InnerTube API key (same key shipped with the YouTube apps).
-const INNERTUBE_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+pub(crate) const INNERTUBE_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 
 /// Client versions that currently return playable, direct-URL formats.
 const CLIENTS: &[(&str, &str, u32)] = &[("ANDROID", "20.05.33", 34), ("ANDROID", "20.08.41", 34)];

@@ -141,3 +141,80 @@ pub fn expand_output_template(template: &str, details: &VideoDetails, ext: &str)
     out = out.replace("%(ext)s", ext);
     out
 }
+
+/// Accepts a playlist URL or a bare playlist id.
+pub fn parse_playlist_id(input: &str) -> Option<String> {
+    let input = input.trim();
+
+    // Playlist page URL: https://www.youtube.com/playlist?list=<id>
+    const MARKER: &str = "playlist?list=";
+    if let Some(pos) = input.find(MARKER) {
+        return take_list_id(&input[pos + MARKER.len()..]);
+    }
+
+    // Bare playlist ids. User playlists start with PL and channel uploads
+    // with UU; mixed playlists use the OLAK5uy_ prefix.
+    if (input.starts_with("PL") || input.starts_with("UU"))
+        && input.len() >= 13
+        && is_list_id_chars(input)
+    {
+        return Some(input.to_string());
+    }
+    if input.starts_with("OLAK5uy_") && input.len() == 34 && is_list_id_chars(input) {
+        return Some(input.to_string());
+    }
+
+    None
+}
+
+/// Take the leading run of playlist-id characters.
+fn take_list_id(s: &str) -> Option<String> {
+    let id: String = s
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if id.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
+}
+
+/// True when the string consists only of playlist-id characters.
+fn is_list_id_chars(s: &str) -> bool {
+    s.chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_playlist_id_accepts_supported_ids() {
+        assert_eq!(
+            parse_playlist_id(
+                "https://www.youtube.com/playlist?list=PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb"
+            ),
+            Some("PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb".to_string())
+        );
+        assert_eq!(
+            parse_playlist_id("PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb"),
+            Some("PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb".to_string())
+        );
+        assert_eq!(
+            parse_playlist_id("UUcJo-2sLZkVlIpX6hFXQmQ"),
+            Some("UUcJo-2sLZkVlIpX6hFXQmQ".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_playlist_id_rejects_videos_and_garbage() {
+        assert!(parse_playlist_id("https://youtu.be/jNQXAC9IVRw").is_none());
+        assert!(parse_playlist_id("https://www.youtube.com/watch?v=jNQXAC9IVRw").is_none());
+        assert!(parse_playlist_id("jNQXAC9IVRw").is_none());
+        assert!(parse_playlist_id("PLshort").is_none());
+        assert!(parse_playlist_id("").is_none());
+        assert!(parse_playlist_id("PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb!bad").is_none());
+    }
+}

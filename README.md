@@ -18,6 +18,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--batch-file` downloads many videos from a list in one run
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - Shell completions for bash, zsh, fish, powershell, and elvish
+- Playlist support: pass a playlist URL or id (PL..., UU..., OLAK5uy_...) to download every video in it
 - YouTube-only by design: one site, done well
 
 ## Requirements
