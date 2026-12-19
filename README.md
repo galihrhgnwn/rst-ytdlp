@@ -14,6 +14,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Chooses a maximum resolution with `-f 720` etc.
 - Progress bars, quiet mode, verbose mode
 - `--simulate` previews the download plan without writing any files
+- `--batch-file` downloads many videos from a list in one run
 - YouTube-only by design: one site, done well
 
 ## Requirements
@@ -37,10 +38,10 @@ install -m755 target/release/rst-ytdlp ~/.local/bin/
 ## Usage
 
 ```
-Usage: rst-ytdlp [OPTIONS] <URL>
+Usage: rst-ytdlp [OPTIONS] [URL]
 
 Arguments:
-  <URL>  Video URL or ID
+  [URL]  Video URL or ID (omit when using --batch-file)
 
 Options:
   -o, --output <OUTPUT>            Output file path (default: "<title>.<ext>" in the current directory)
@@ -50,6 +51,7 @@ Options:
       --list-formats                Only list the available formats and exit
       --no-merge                    Do not merge video and audio with ffmpeg; save the streams separately
       --simulate                    Print what would be downloaded without writing any files
+      --batch-file <FILE>           Read video URLs or IDs from a file, one per line
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -99,6 +101,14 @@ Preview a download without writing files:
 ```sh
 rst-ytdlp --simulate "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+Download several videos from a file:
+
+```sh
+rst-ytdlp --batch-file urls.txt
+```
+
+Each line of the file is one URL or video id. Blank lines and lines starting with `#` are ignored.
 
 Choose the output file name:
 

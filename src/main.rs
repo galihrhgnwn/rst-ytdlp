@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use clap::Parser;
 
 mod api;
@@ -19,8 +19,13 @@ mod util;
     long_about = "rst-ytdlp is a YouTube-only downloader written in Rust.\nIt fetches video info through YouTube's InnerTube API and downloads the\nbest available streams, optionally merging them with ffmpeg."
 )]
 struct Cli {
-    /// Video URL or ID
-    url: String,
+    /// Video URL or ID. Leave out when using --batch-file.
+    url: Option<String>,
+
+    /// Read video URLs or IDs from a file, one per line. Blank lines
+    /// and lines starting with '#' are ignored.
+    #[arg(long, value_name = "FILE")]
+    batch_file: Option<PathBuf>,
 
     /// Output file path (default: "<title>.<ext>" in the current directory)
     #[arg(short, long)]
@@ -66,15 +71,42 @@ async fn main() -> Result<()> {
         std::env::set_var("RUST_LOG", "info");
     }
 
-    let video_id = util::parse_video_id(&cli.url)
-        .ok_or_else(|| anyhow!("could not parse a video id from {:?}", cli.url))?;
+    if cli.batch_file.is_some() && cli.output.is_some() {
+        bail!("--output cannot be combined with --batch-file until output name templates are implemented");
+    }
 
+    let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
     let client = api::http_client().context("failed to build HTTP client")?;
+
+    for (i, input) in inputs.iter().enumerate() {
+        if inputs.len() > 1 && !cli.quiet {
+            eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
+        }
+        run_video(&cli, &client, input).await?;
+    }
+
+    Ok(())
+}
+
+/// Resolve the list of video inputs to process.
+fn resolve_inputs(url: Option<&str>, batch_file: Option<&Path>) -> Result<Vec<String>> {
+    match (url, batch_file) {
+        (Some(_), Some(_)) => bail!("give either a video URL or --batch-file, not both"),
+        (None, None) => bail!("a video URL or --batch-file is required"),
+        (Some(u), None) => Ok(vec![u.to_string()]),
+        (None, Some(path)) => util::read_batch_file(path),
+    }
+}
+
+/// Run the full pipeline for one video URL or ID.
+async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<()> {
+    let video_id = util::parse_video_id(input)
+        .ok_or_else(|| anyhow!("could not parse a video id from {:?}", input))?;
 
     if !cli.quiet {
         eprintln!("[rst-ytdlp] fetching info for {}", video_id);
     }
-    let (player, details) = api::fetch_player_response(&client, &video_id).await?;
+    let (player, details) = api::fetch_player_response(client, &video_id).await?;
 
     if cli.list_formats {
         fmt::print_formats(&player);
@@ -89,13 +121,13 @@ async fn main() -> Result<()> {
             cli.format,
             &player,
             &details,
-            |ext| output_path(&cli, &details, ext),
+            |ext| output_path(cli, &details, ext),
         )?;
         plan.print();
         return Ok(());
     }
 
-    let produced = run_download(&cli, &client, &player, &details, &video_id).await?;
+    let produced = run_download(cli, client, &player, &details, &video_id).await?;
 
     if !cli.quiet {
         for p in &produced {
@@ -181,7 +213,7 @@ async fn run_download(
         return Ok(vec![vout, aout]);
     }
 
-    // --- default: best video + best audio, merged with ffmpeg ----------------
+    // --- default: best video + best audio, merged with ffmpeg ---------------
     if let Some(v) = fmt::pick_video(player, cli.format) {
         if let Some(a) = fmt::pick_audio(player) {
             let out = output_path(cli, details, v.ext());
@@ -218,4 +250,46 @@ async fn run_download(
     }
 
     Err(anyhow!("no suitable streams were found for this video"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn resolve_inputs_prefers_single_url() {
+        assert_eq!(
+            resolve_inputs(Some("https://youtu.be/jNQXAC9IVRw"), None).unwrap(),
+            vec!["https://youtu.be/jNQXAC9IVRw".to_string()]
+        );
+    }
+
+    #[test]
+    fn resolve_inputs_rejects_both_sources() {
+        assert!(resolve_inputs(Some("jNQXAC9IVRw"), Some(Path::new("f.txt"))).is_err());
+    }
+
+    #[test]
+    fn resolve_inputs_requires_a_source() {
+        assert!(resolve_inputs(None, None).is_err());
+    }
+
+    #[test]
+    fn resolve_inputs_reads_batch_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("urls.txt");
+        std::fs::write(
+            &path,
+            "# list\n\nhttps://youtu.be/jNQXAC9IVRw\njNQXAC9IVRw \n",
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_inputs(None, Some(&path)).unwrap(),
+            vec![
+                "https://youtu.be/jNQXAC9IVRw".to_string(),
+                "jNQXAC9IVRw".to_string()
+            ]
+        );
+    }
 }

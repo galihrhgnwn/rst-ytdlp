@@ -6,7 +6,9 @@
 use rst_ytdlp::dl::{backoff_delay, is_retryable_status};
 use rst_ytdlp::fmt::{pick_audio, pick_combined, pick_video};
 use rst_ytdlp::model::{Format, PlayerResponse, StreamingData, VideoDetails};
-use rst_ytdlp::util::{format_bytes, format_duration, parse_video_id, sanitize_filename};
+use rst_ytdlp::util::{
+    format_bytes, format_duration, parse_video_id, read_batch_file, sanitize_filename,
+};
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -143,6 +145,37 @@ fn sanitize_truncates() {
     let long = "x".repeat(300);
     let s = sanitize_filename(&long);
     assert!(s.chars().count() <= 120);
+}
+
+// ---------------------------------------------------------------------------
+// batch file reading
+
+#[test]
+fn batch_file_reads_entries_and_ignores_blank_and_comment_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("urls.txt");
+    std::fs::write(
+        &path,
+        "# playlist\n\nhttps://youtu.be/jNQXAC9IVRw\njNQXAC9IVRw \n",
+    )
+    .unwrap();
+
+    let entries = read_batch_file(&path).unwrap();
+    assert_eq!(
+        entries,
+        vec![
+            "https://youtu.be/jNQXAC9IVRw".to_string(),
+            "jNQXAC9IVRw".to_string()
+        ]
+    );
+}
+
+#[test]
+fn batch_file_with_only_comments_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.txt");
+    std::fs::write(&path, "# nothing here\n").unwrap();
+    assert!(read_batch_file(&path).is_err());
 }
 
 // ---------------------------------------------------------------------------

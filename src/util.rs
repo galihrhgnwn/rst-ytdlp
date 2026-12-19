@@ -1,5 +1,8 @@
 //! Small helpers shared across the crate.
 
+use anyhow::{bail, Context, Result};
+use std::path::Path;
+
 /// Accepts a full YouTube URL or a bare 11-character video id.
 pub fn parse_video_id(input: &str) -> Option<String> {
     let input = input.trim();
@@ -97,4 +100,23 @@ pub fn format_duration(secs: u64) -> String {
     } else {
         format!("{}:{:02}", m, s)
     }
+}
+
+/// Read a batch file into a list of video URLs or IDs.
+///
+/// Blank lines and lines starting with '#' are ignored. Each line is
+/// trimmed, and at least one entry must remain.
+pub fn read_batch_file(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read batch file {}", path.display()))?;
+    let entries: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect();
+    if entries.is_empty() {
+        bail!("batch file {} contains no entries", path.display());
+    }
+    Ok(entries)
 }
