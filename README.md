@@ -21,6 +21,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Automatic retries with exponential backoff for transient API errors (429, 5xx)
 - Downloads the best video and audio streams concurrently before merging
 - Graceful Ctrl-C handling that removes partial temporary files
+- Clearer errors when a video is a livestream or premiere and cannot be downloaded
 - Shell completions for bash, zsh, fish, powershell, and elvish
 - Playlist support: pass a playlist URL or id (PL..., UU..., OLAK5uy_...) to download every video in it
 - YouTube-only by design: one site, done well

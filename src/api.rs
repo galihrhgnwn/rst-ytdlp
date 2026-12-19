@@ -172,12 +172,7 @@ pub async fn fetch_player_response(
                     let details = pr.video_details.clone();
                     return Ok((pr, details));
                 }
-                last_err = Some(anyhow!(
-                    "video is not playable: {}",
-                    pr.playability_status
-                        .reason
-                        .unwrap_or_else(|| "unknown reason".to_string())
-                ));
+                last_err = Some(anyhow!("video is not playable: {}", unplayable_reason(&pr)));
             }
             Err(e) => {
                 last_err = Some(e.into());
@@ -186,6 +181,27 @@ pub async fn fetch_player_response(
     }
 
     Err(last_err.unwrap_or_else(|| anyhow!("no player client produced a usable response")))
+}
+
+/// Explain why a player response was not playable.
+///
+/// Live streams and premieres report a playable status but carry no
+/// downloadable formats, so they get a dedicated hint instead of the
+/// generic "unknown reason" message.
+fn unplayable_reason(pr: &PlayerResponse) -> String {
+    if pr.playability_status.status == "OK"
+        && pr.video_details.length_seconds == "0"
+        && pr.streaming_data.formats.is_empty()
+        && pr.streaming_data.adaptive_formats.is_empty()
+    {
+        "the video is a livestream or premiere and cannot be downloaded while live".to_string()
+    } else {
+        pr.playability_status
+            .reason
+            .as_deref()
+            .unwrap_or("unknown reason")
+            .to_string()
+    }
 }
 
 #[cfg(test)]
@@ -219,5 +235,31 @@ mod tests {
         assert_eq!(retry_wait_secs(None, 1), 1);
         assert_eq!(retry_wait_secs(None, 2), 2);
         assert_eq!(retry_wait_secs(None, 3), 4);
+    }
+
+    const LIVE_PLAYER_JSON: &str = r#"{
+      "playabilityStatus": { "status": "OK" },
+      "streamingData": {},
+      "videoDetails": {
+        "videoId": "jNQXAC9IVRw",
+        "title": "Live test",
+        "author": "test",
+        "lengthSeconds": "0",
+        "viewCount": "100"
+      }
+    }"#;
+
+    #[test]
+    fn unplayable_reason_flags_live_streams() {
+        let pr: PlayerResponse = serde_json::from_str(LIVE_PLAYER_JSON).unwrap();
+        let reason = unplayable_reason(&pr);
+        assert!(reason.contains("livestream"), "got: {reason}");
+    }
+
+    #[test]
+    fn unplayable_reason_uses_server_reason() {
+        let json = r#"{"playabilityStatus":{"status":"ERROR","reason":"Video unavailable"},"streamingData":{},"videoDetails":{"videoId":"abc","title":"t","author":"a","lengthSeconds":"300","viewCount":"1"}}"#;
+        let pr: PlayerResponse = serde_json::from_str(json).unwrap();
+        assert_eq!(unplayable_reason(&pr), "Video unavailable");
     }
 }
