@@ -350,8 +350,13 @@ async fn run_download(
             .url
             .as_deref()
             .ok_or_else(|| anyhow!("audio stream has no download url"))?;
-        dl::download(client, vurl, &vout, cli.quiet).await?;
-        dl::download(client, aurl, &aout, cli.quiet).await?;
+        // Fetch both streams in parallel before returning the file pair.
+        let (vres, ares) = tokio::join!(
+            dl::download(client, vurl, &vout, cli.quiet),
+            dl::download(client, aurl, &aout, cli.quiet)
+        );
+        vres?;
+        ares?;
         return Ok(vec![vout, aout]);
     }
 
@@ -372,8 +377,13 @@ async fn run_download(
                 .url
                 .as_deref()
                 .ok_or_else(|| anyhow!("audio stream has no download url"))?;
-            dl::download(client, vurl, &tmp_v, cli.quiet).await?;
-            dl::download(client, aurl, &tmp_a, cli.quiet).await?;
+            // Fetch both streams in parallel; the merge below only needs the files.
+            let (vres, ares) = tokio::join!(
+                dl::download(client, vurl, &tmp_v, cli.quiet),
+                dl::download(client, aurl, &tmp_a, cli.quiet)
+            );
+            vres?;
+            ares?;
 
             merge::merge_video_audio(&tmp_v, &tmp_a, &out).await?;
             let _ = tokio::fs::remove_file(&tmp_v).await;
