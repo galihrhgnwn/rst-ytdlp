@@ -78,6 +78,10 @@ struct Cli {
     /// Save the video thumbnail image next to the download
     #[arg(long)]
     write_thumbnail: bool,
+
+    /// Route all HTTP traffic through a proxy (e.g. http://proxy:8080)
+    #[arg(long, value_name = "URL")]
+    proxy: Option<String>,
 }
 
 /// Shell for which to generate completion scripts.
@@ -143,7 +147,7 @@ async fn main() -> Result<()> {
     }
 
     let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
-    let client = api::http_client().context("failed to build HTTP client")?;
+    let client = api::http_client(cli.proxy.as_deref()).context("failed to build HTTP client")?;
     let inputs = expand_playlists(&client, inputs).await?;
 
     for (i, input) in inputs.iter().enumerate() {

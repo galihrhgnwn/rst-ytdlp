@@ -34,17 +34,24 @@ fn extract_visitor_data(html: &str) -> Option<String> {
 }
 
 /// Build the shared HTTP client with browser headers and a cookie jar.
-pub fn http_client() -> Result<reqwest::Client> {
+///
+/// When `proxy` is given, all HTTP traffic is routed through that proxy
+/// server. An invalid proxy URL is rejected here rather than at request
+/// time.
+pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client> {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(USER_AGENT, HeaderValue::from_static(BROWSER_UA));
 
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .default_headers(headers)
         .cookie_store(true)
-        .gzip(true)
-        .build()
-        .context("failed to configure HTTP client")?;
-    Ok(client)
+        .gzip(true);
+    if let Some(url) = proxy {
+        let proxy =
+            reqwest::Proxy::all(url).with_context(|| format!("invalid proxy URL: {url}"))?;
+        builder = builder.proxy(proxy);
+    }
+    builder.build().context("failed to configure HTTP client")
 }
 
 /// Fetch a playable player response for `video_id`.
@@ -141,4 +148,25 @@ pub async fn fetch_player_response(
     }
 
     Err(last_err.unwrap_or_else(|| anyhow!("no player client produced a usable response")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn http_client_accepts_valid_proxy() {
+        let client = http_client(Some("http://127.0.0.1:8080")).unwrap();
+        let _ = client;
+    }
+
+    #[test]
+    fn http_client_rejects_invalid_proxy() {
+        assert!(http_client(Some("not a url")).is_err());
+    }
+
+    #[test]
+    fn http_client_without_proxy_builds() {
+        assert!(http_client(None).is_ok());
+    }
 }

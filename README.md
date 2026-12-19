@@ -59,6 +59,7 @@ Options:
       --dump-json                  Print the raw InnerTube player response as JSON and exit
       --batch-file <FILE>           Read video URLs or IDs from a file, one per line
       --completions <SHELL>         Generate shell completions and exit [possible values: bash, zsh, fish, powershell, elvish]
+      --proxy <URL>                Route HTTP traffic through a proxy (e.g. http://proxy:8080)
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -150,6 +151,12 @@ Generate shell completions for your shell:
 ```sh
 rst-ytdlp --completions bash > /etc/bash_completion.d/rst-ytdlp
 rst-ytdlp --completions fish > ~/.config/fish/completions/rst-ytdlp.fish
+```
+
+Route all downloads through a proxy:
+
+```sh
+rst-ytdlp --proxy http://127.0.0.1:8080 "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 ## How it works
