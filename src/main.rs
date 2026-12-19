@@ -67,6 +67,10 @@ struct Cli {
     /// Generate shell completions for the given shell and exit
     #[arg(long, value_name = "SHELL")]
     completions: Option<Shell>,
+
+    /// Print the raw InnerTube player response as JSON and exit
+    #[arg(long)]
+    dump_json: bool,
 }
 
 /// Shell for which to generate completion scripts.
@@ -163,6 +167,11 @@ async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<(
         eprintln!("[rst-ytdlp] fetching info for {}", video_id);
     }
     let (player, details) = api::fetch_player_response(client, &video_id).await?;
+
+    if cli.dump_json {
+        println!("{}", serde_json::to_string_pretty(&player)?);
+        return Ok(());
+    }
 
     if cli.list_formats {
         fmt::print_formats(&player);

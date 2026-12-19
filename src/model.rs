@@ -1,9 +1,9 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Minimal model of YouTube's InnerTube player response.
 /// Field names are snake_case; serde maps them to the API's camelCase.
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // deserialization target; fields are populated from the API
 pub struct PlayerResponse {
@@ -15,7 +15,7 @@ pub struct PlayerResponse {
     pub video_details: VideoDetails,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayabilityStatus {
     #[serde(default)]
@@ -24,7 +24,7 @@ pub struct PlayabilityStatus {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamingData {
     #[serde(default)]
@@ -33,7 +33,7 @@ pub struct StreamingData {
     pub adaptive_formats: Vec<Format>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // deserialization target; fields are populated from the API
 pub struct Format {
@@ -105,7 +105,7 @@ impl Format {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // deserialization target; fields are populated from the API
 pub struct VideoDetails {

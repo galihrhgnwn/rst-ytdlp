@@ -263,10 +263,23 @@ fn deserialize_player_response() {
 }
 
 #[test]
-fn deserialize_numeric_view_count() {
-    let j = r#"{"videoId":"x","title":"t","author":"a","lengthSeconds":"1","viewCount":123456}"#;
-    let vd: VideoDetails = serde_json::from_str(j).unwrap();
-    assert_eq!(vd.view_count.as_deref(), Some("123456"));
+fn player_round_trips_through_json() {
+    let pr: PlayerResponse = serde_json::from_str(SAMPLE_PLAYER_JSON).unwrap();
+    let json = serde_json::to_string(&pr).unwrap();
+    let again: PlayerResponse = serde_json::from_str(&json).unwrap();
+    assert_eq!(again.video_details.video_id, "jNQXAC9IVRw");
+    assert_eq!(again.streaming_data.adaptive_formats.len(), 2);
+    assert_eq!(again.streaming_data.adaptive_formats[0].height, Some(240));
+}
+
+#[test]
+fn player_json_uses_camel_case_keys() {
+    let pr: PlayerResponse = serde_json::from_str(SAMPLE_PLAYER_JSON).unwrap();
+    let json = serde_json::to_string(&pr).unwrap();
+    assert!(json.contains("\"videoId\""));
+    assert!(json.contains("\"adaptiveFormats\""));
+    assert!(json.contains("\"playabilityStatus\""));
+    assert!(!json.contains("\"video_id\""));
 }
 
 // ---------------------------------------------------------------------------

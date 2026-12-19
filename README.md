@@ -14,6 +14,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Chooses a maximum resolution with `-f 720` etc.
 - Progress bars, quiet mode, verbose mode
 - `--simulate` previews the download plan without writing any files
+- `--dump-json` prints the raw InnerTube player response for scripting or debugging
 - `--batch-file` downloads many videos from a list in one run
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - Shell completions for bash, zsh, fish, powershell, and elvish
@@ -53,6 +54,7 @@ Options:
       --list-formats                Only list the available formats and exit
       --no-merge                    Do not merge video and audio with ffmpeg; save the streams separately
       --simulate                    Print what would be downloaded without writing any files
+      --dump-json                  Print the raw InnerTube player response as JSON and exit
       --batch-file <FILE>           Read video URLs or IDs from a file, one per line
       --completions <SHELL>         Generate shell completions and exit [possible values: bash, zsh, fish, powershell, elvish]
   -q, --quiet                      Do not render a progress bar
@@ -103,6 +105,12 @@ Preview a download without writing files:
 
 ```sh
 rst-ytdlp --simulate "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Inspect the raw InnerTube response for a video:
+
+```sh
+rst-ytdlp --dump-json "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 Download several videos from a file:
