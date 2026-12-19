@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use clap::Parser;
+use clap::{CommandFactory, Parser, ValueEnum};
 
 mod api;
 mod dl;
@@ -63,6 +63,20 @@ struct Cli {
     /// Print extra diagnostics
     #[arg(short, long)]
     verbose: bool,
+
+    /// Generate shell completions for the given shell and exit
+    #[arg(long, value_name = "SHELL")]
+    completions: Option<Shell>,
+}
+
+/// Shell for which to generate completion scripts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Shell {
+    Bash,
+    Zsh,
+    Fish,
+    Powershell,
+    Elvish,
 }
 
 #[tokio::main]
@@ -70,6 +84,43 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     if cli.verbose {
         std::env::set_var("RUST_LOG", "info");
+    }
+
+    if let Some(shell) = cli.completions {
+        let mut cmd = Cli::command();
+        match shell {
+            Shell::Bash => clap_complete::generate(
+                clap_complete::shells::Bash,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut std::io::stdout(),
+            ),
+            Shell::Zsh => clap_complete::generate(
+                clap_complete::shells::Zsh,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut std::io::stdout(),
+            ),
+            Shell::Fish => clap_complete::generate(
+                clap_complete::shells::Fish,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut std::io::stdout(),
+            ),
+            Shell::Powershell => clap_complete::generate(
+                clap_complete::shells::PowerShell,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut std::io::stdout(),
+            ),
+            Shell::Elvish => clap_complete::generate(
+                clap_complete::shells::Elvish,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut std::io::stdout(),
+            ),
+        }
+        return Ok(());
     }
 
     if cli.batch_file.is_some() {
@@ -327,5 +378,66 @@ mod tests {
             output_path(&cli, &sample_details(), "mp4"),
             PathBuf::from("custom.mp4")
         );
+    }
+
+    fn completions_for(shell: Shell) -> String {
+        let mut buf = Vec::new();
+        let mut cmd = Cli::command();
+        match shell {
+            Shell::Bash => clap_complete::generate(
+                clap_complete::shells::Bash,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut buf,
+            ),
+            Shell::Zsh => {
+                clap_complete::generate(clap_complete::shells::Zsh, &mut cmd, "rst-ytdlp", &mut buf)
+            }
+            Shell::Fish => clap_complete::generate(
+                clap_complete::shells::Fish,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut buf,
+            ),
+            Shell::Powershell => clap_complete::generate(
+                clap_complete::shells::PowerShell,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut buf,
+            ),
+            Shell::Elvish => clap_complete::generate(
+                clap_complete::shells::Elvish,
+                &mut cmd,
+                "rst-ytdlp",
+                &mut buf,
+            ),
+        }
+        String::from_utf8(buf).expect("completions are utf8")
+    }
+
+    #[test]
+    fn completions_are_generated_for_supported_shells() {
+        for shell in [
+            Shell::Bash,
+            Shell::Zsh,
+            Shell::Fish,
+            Shell::Powershell,
+            Shell::Elvish,
+        ] {
+            let out = completions_for(shell);
+            assert!(
+                out.contains("rst-ytdlp"),
+                "{} output lacks the binary name",
+                shell.to_possible_value().unwrap().get_name()
+            );
+        }
+    }
+
+    #[test]
+    fn bash_completions_include_long_flags() {
+        let out = completions_for(Shell::Bash);
+        assert!(out.contains("--batch-file"));
+        assert!(out.contains("--simulate"));
+        assert!(out.contains("--completions"));
     }
 }

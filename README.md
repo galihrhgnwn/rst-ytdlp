@@ -16,6 +16,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--simulate` previews the download plan without writing any files
 - `--batch-file` downloads many videos from a list in one run
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
+- Shell completions for bash, zsh, fish, powershell, and elvish
 - YouTube-only by design: one site, done well
 
 ## Requirements
@@ -53,6 +54,7 @@ Options:
       --no-merge                    Do not merge video and audio with ffmpeg; save the streams separately
       --simulate                    Print what would be downloaded without writing any files
       --batch-file <FILE>           Read video URLs or IDs from a file, one per line
+      --completions <SHELL>         Generate shell completions and exit [possible values: bash, zsh, fish, powershell, elvish]
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -126,6 +128,13 @@ rst-ytdlp -o "%(title)s.%(ext)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and `%(ext)s`.
 When combining `--output` with `--batch-file`, use a template so every video
 gets its own filename, for example `%(id)s.%(ext)s`.
+
+Generate shell completions for your shell:
+
+```sh
+rst-ytdlp --completions bash > /etc/bash_completion.d/rst-ytdlp
+rst-ytdlp --completions fish > ~/.config/fish/completions/rst-ytdlp.fish
+```
 
 ## How it works
 
