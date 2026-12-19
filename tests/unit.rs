@@ -80,6 +80,7 @@ fn player(
             author: "jawed".to_string(),
             length_seconds: "19".to_string(),
             view_count: Some("100".to_string()),
+            thumbnail: Default::default(),
         },
     }
 }
@@ -236,7 +237,21 @@ const SAMPLE_PLAYER_JSON: &str = r#"{
     "title": "Me at the zoo",
     "author": "jawed",
     "lengthSeconds": "19",
-    "viewCount": "300000000"
+    "viewCount": "300000000",
+    "thumbnail": {
+      "thumbnails": [
+        {
+          "url": "https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg",
+          "width": 480,
+          "height": 360
+        },
+        {
+          "url": "https://i.ytimg.com/vi/jNQXAC9IVRw/maxresdefault.jpg",
+          "width": 1280,
+          "height": 720
+        }
+      ]
+    }
   }
 }"#;
 
@@ -260,6 +275,11 @@ fn deserialize_player_response() {
     assert!(a.is_audio_stream());
     assert_eq!(a.ext(), "webm");
     assert_eq!(a.bitrate, Some(140191));
+
+    assert_eq!(
+        pr.video_details.best_thumbnail_url(),
+        Some("https://i.ytimg.com/vi/jNQXAC9IVRw/maxresdefault.jpg")
+    );
 }
 
 #[test]
@@ -413,6 +433,7 @@ fn output_template_expansion() {
         author: "jawed".to_string(),
         length_seconds: "19".to_string(),
         view_count: None,
+        thumbnail: Default::default(),
     };
     assert_eq!(
         expand_output_template("%(title)s.%(ext)s", &details, "mp4"),
@@ -436,9 +457,23 @@ fn output_template_sanitizes_substitutions() {
         author: "a|b".to_string(),
         length_seconds: "19".to_string(),
         view_count: None,
+        thumbnail: Default::default(),
     };
     assert_eq!(
         expand_output_template("%(title)s - %(uploader)s", &details, "mp4"),
         "Weird _ Title_ Part 1_ - a_b"
     );
+}
+
+#[test]
+fn missing_thumbnail_returns_none() {
+    let details = VideoDetails {
+        video_id: "jNQXAC9IVRw".to_string(),
+        title: "Me at the zoo".to_string(),
+        author: "jawed".to_string(),
+        length_seconds: "19".to_string(),
+        view_count: None,
+        thumbnail: Default::default(),
+    };
+    assert_eq!(details.best_thumbnail_url(), None);
 }

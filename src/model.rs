@@ -119,6 +119,40 @@ pub struct VideoDetails {
     pub length_seconds: String,
     #[serde(default, deserialize_with = "de_opt_string")]
     pub view_count: Option<String>,
+    #[serde(default)]
+    pub thumbnail: Thumbnail,
+}
+
+impl VideoDetails {
+    /// The URL of the largest available thumbnail image.
+    pub fn best_thumbnail_url(&self) -> Option<&str> {
+        self.thumbnail
+            .thumbnails
+            .iter()
+            .max_by_key(|t| t.width.unwrap_or(0) * t.height.unwrap_or(0))
+            .and_then(|t| t.url.as_deref())
+    }
+}
+
+/// Thumbnail images attached to a video.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // deserialization target; fields are populated from the API
+pub struct Thumbnail {
+    #[serde(default)]
+    pub thumbnails: Vec<ThumbnailImage>,
+}
+
+/// A single thumbnail image with its size.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[allow(dead_code)] // deserialization target; fields are populated from the API
+pub struct ThumbnailImage {
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
 }
 
 /// Deserialize a JSON value that may be a string or a number into Option<String>.

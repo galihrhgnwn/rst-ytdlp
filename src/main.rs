@@ -74,6 +74,10 @@ struct Cli {
     /// Print the raw InnerTube player response as JSON and exit
     #[arg(long)]
     dump_json: bool,
+
+    /// Save the video thumbnail image next to the download
+    #[arg(long)]
+    write_thumbnail: bool,
 }
 
 /// Shell for which to generate completion scripts.
@@ -215,6 +219,22 @@ async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<(
         return Ok(());
     }
 
+    if cli.write_thumbnail {
+        match details.best_thumbnail_url() {
+            Some(url) => {
+                let thumb = thumbnail_output_path(cli, &details);
+                dl::download(client, url, &thumb, true).await?;
+                if !cli.quiet {
+                    println!("[rst-ytdlp] saved {}", thumb.display());
+                }
+            }
+            None if !cli.quiet => {
+                eprintln!("[rst-ytdlp] no thumbnail URL available; skipping");
+            }
+            None => {}
+        }
+    }
+
     let produced = run_download(cli, client, &player, &details, &video_id).await?;
 
     if !cli.quiet {
@@ -239,6 +259,24 @@ fn output_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
             util::sanitize_filename(&details.title),
             ext
         )),
+    }
+}
+
+/// Resolve the output path for the video thumbnail.
+///
+/// Templates expand with a ".jpg" extension, literal paths get their
+/// extension replaced, and without --output the title is used.
+fn thumbnail_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
+    match &cli.output {
+        Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
+            util::expand_output_template(&p.to_string_lossy(), details, "jpg"),
+        ),
+        Some(p) => {
+            let mut out = p.clone();
+            out.set_extension("jpg");
+            out
+        }
+        None => PathBuf::from(format!("{}.jpg", util::sanitize_filename(&details.title))),
     }
 }
 
@@ -391,6 +429,7 @@ mod tests {
             author: "jawed".to_string(),
             length_seconds: "19".to_string(),
             view_count: None,
+            thumbnail: Default::default(),
         }
     }
 
@@ -400,6 +439,33 @@ mod tests {
         assert_eq!(
             output_path(&cli, &sample_details(), "mp4"),
             PathBuf::from("Me at the zoo-jNQXAC9IVRw.mp4")
+        );
+    }
+
+    #[test]
+    fn thumbnail_path_literal_uses_jpg_extension() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "custom.mp4"]);
+        assert_eq!(
+            thumbnail_output_path(&cli, &sample_details()),
+            PathBuf::from("custom.jpg")
+        );
+    }
+
+    #[test]
+    fn thumbnail_path_template_expands_with_jpg() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s"]);
+        assert_eq!(
+            thumbnail_output_path(&cli, &sample_details()),
+            PathBuf::from("jNQXAC9IVRw.jpg")
+        );
+    }
+
+    #[test]
+    fn thumbnail_path_defaults_to_title() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(
+            thumbnail_output_path(&cli, &sample_details()),
+            PathBuf::from("Me at the zoo.jpg")
         );
     }
 

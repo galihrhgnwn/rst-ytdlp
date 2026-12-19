@@ -17,6 +17,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--dump-json` prints the raw InnerTube player response for scripting or debugging
 - `--batch-file` downloads many videos from a list in one run
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
+- `--write-thumbnail` saves the video thumbnail image next to the download
 - Shell completions for bash, zsh, fish, powershell, and elvish
 - Playlist support: pass a playlist URL or id (PL..., UU..., OLAK5uy_...) to download every video in it
 - YouTube-only by design: one site, done well
@@ -137,6 +138,12 @@ rst-ytdlp -o "%(title)s.%(ext)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and `%(ext)s`.
 When combining `--output` with `--batch-file`, use a template so every video
 gets its own filename, for example `%(id)s.%(ext)s`.
+
+Save the video thumbnail next to the download:
+
+```sh
+rst-ytdlp --write-thumbnail "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
 
 Generate shell completions for your shell:
 

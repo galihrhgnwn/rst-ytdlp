@@ -61,6 +61,7 @@ fn player(videos: Vec<Format>, audios: Vec<Format>, combineds: Vec<Format>) -> P
             author: "jawed".to_string(),
             length_seconds: "19".to_string(),
             view_count: Some("100".to_string()),
+            thumbnail: Default::default(),
         },
     }
 }
