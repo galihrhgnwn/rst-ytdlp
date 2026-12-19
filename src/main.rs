@@ -10,6 +10,7 @@ mod merge;
 mod model;
 mod plan;
 mod playlist;
+mod sig;
 mod util;
 
 #[derive(Parser)]
@@ -100,6 +101,13 @@ async fn main() -> Result<()> {
     if cli.verbose {
         std::env::set_var("RUST_LOG", "info");
     }
+
+    // Remove partial downloads if the user interrupts the process.
+    tokio::spawn(async {
+        let _ = tokio::signal::ctrl_c().await;
+        sig::cleanup_temp_files();
+        std::process::exit(130);
+    });
 
     if let Some(shell) = cli.completions {
         let mut cmd = Cli::command();
@@ -299,6 +307,7 @@ async fn run_download(
         let audio_fmt = cli.audio_format.trim_start_matches('.');
         let out = output_path(cli, details, audio_fmt);
         let tmp_audio = out.with_file_name(format!(".rst-{}.audio.{}", video_id, audio.ext()));
+        sig::track_temp_file(tmp_audio.clone());
 
         let url = audio
             .url
@@ -352,6 +361,8 @@ async fn run_download(
             let out = output_path(cli, details, v.ext());
             let tmp_v = out.with_file_name(format!(".rst-{}.video.{}", video_id, v.ext()));
             let tmp_a = out.with_file_name(format!(".rst-{}.audio.{}", video_id, a.ext()));
+            sig::track_temp_file(tmp_v.clone());
+            sig::track_temp_file(tmp_a.clone());
 
             let vurl = v
                 .url
