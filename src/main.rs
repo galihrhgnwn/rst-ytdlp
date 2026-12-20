@@ -106,6 +106,10 @@ struct Cli {
     /// Number of attempts for each network request, including the first
     #[arg(long, default_value_t = 3)]
     retries: u32,
+
+    /// Save the video metadata as a .info.json file next to the download
+    #[arg(long)]
+    write_info_json: bool,
 }
 
 /// Shell for which to generate completion scripts.
@@ -351,6 +355,15 @@ async fn run_video(
 
     let produced = run_download(cli, client, &player, &details, &video_id).await?;
 
+    if cli.write_info_json {
+        let meta = info_json_output_path(cli, &details);
+        let json = serde_json::to_string_pretty(&player)?;
+        std::fs::write(&meta, json).context("failed to write the info json file")?;
+        if !cli.quiet {
+            println!("[rst-ytdlp] saved {}", meta.display());
+        }
+    }
+
     if let Some(path) = &cli.download_archive {
         util::append_to_archive(path, &video_id)?;
     }
@@ -413,6 +426,27 @@ fn subtitle_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
             out
         }
         None => PathBuf::from(format!("{}.vtt", util::sanitize_filename(&details.title))),
+    }
+}
+
+/// Resolve the output path for the video metadata file.
+///
+/// Templates expand with a ".info.json" extension, literal paths get their
+/// extension replaced, and without --output the title is used.
+fn info_json_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
+    match &cli.output {
+        Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
+            util::expand_output_template(&p.to_string_lossy(), details, "info.json"),
+        ),
+        Some(p) => {
+            let mut out = p.clone();
+            out.set_extension("info.json");
+            out
+        }
+        None => PathBuf::from(format!(
+            "{}.info.json",
+            util::sanitize_filename(&details.title)
+        )),
     }
 }
 
@@ -722,5 +756,33 @@ mod tests {
         assert!(out.contains("--batch-file"));
         assert!(out.contains("--simulate"));
         assert!(out.contains("--completions"));
+        assert!(out.contains("--write-info-json"));
+    }
+
+    #[test]
+    fn info_json_path_literal_uses_info_json_extension() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "custom.mp4"]);
+        assert_eq!(
+            info_json_output_path(&cli, &sample_details()),
+            PathBuf::from("custom.info.json")
+        );
+    }
+
+    #[test]
+    fn info_json_path_template_expands_with_info_json() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s"]);
+        assert_eq!(
+            info_json_output_path(&cli, &sample_details()),
+            PathBuf::from("jNQXAC9IVRw.info.json")
+        );
+    }
+
+    #[test]
+    fn info_json_path_defaults_to_title() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(
+            info_json_output_path(&cli, &sample_details()),
+            PathBuf::from("Me at the zoo.info.json")
+        );
     }
 }
