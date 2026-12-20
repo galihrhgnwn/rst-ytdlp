@@ -112,6 +112,10 @@ struct Cli {
     #[arg(long)]
     ignore_errors: bool,
 
+    /// Stop after handling at most N inputs (combined with playlists/batch)
+    #[arg(long, value_name = "N")]
+    max_downloads: Option<usize>,
+
     /// Save the video metadata as a .info.json file next to the download
     #[arg(long)]
     write_info_json: bool,
@@ -270,9 +274,13 @@ async fn run_all_videos(
     inputs: &[String],
     archive: Option<&HashSet<String>>,
 ) -> Result<usize> {
-    process_each(inputs, cli.ignore_errors, cli.quiet, |input| {
-        run_video(cli, client, input, archive)
-    })
+    process_each(
+        inputs,
+        cli.ignore_errors,
+        cli.quiet,
+        cli.max_downloads,
+        |input| run_video(cli, client, input, archive),
+    )
     .await
 }
 
@@ -286,6 +294,7 @@ async fn process_each<'a, F, Fut>(
     inputs: &'a [String],
     ignore_errors: bool,
     quiet: bool,
+    max_downloads: Option<usize>,
     mut task: F,
 ) -> Result<usize>
 where
@@ -293,17 +302,26 @@ where
     Fut: Future<Output = Result<()>>,
 {
     let mut failed = 0usize;
+    let mut handled = 0usize;
     for (i, input) in inputs.iter().enumerate() {
+        if let Some(max) = max_downloads {
+            if handled >= max {
+                if !quiet {
+                    eprintln!("[rst-ytdlp] reached --max-downloads {}; stopping", max);
+                }
+                break;
+            }
+        }
         if inputs.len() > 1 && !quiet {
             eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
         }
-        if let Err(e) = task(input).await {
-            if ignore_errors {
+        match task(input).await {
+            Ok(()) => handled += 1,
+            Err(e) if ignore_errors => {
                 eprintln!("[rst-ytdlp] error for {}: {:#}", input, e);
                 failed += 1;
-            } else {
-                return Err(e);
             }
+            Err(e) => return Err(e),
         }
     }
     Ok(failed)
@@ -949,7 +967,7 @@ mod tests {
     async fn process_each_reports_failures_and_continues() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "also-ok".to_string()];
         let mut seen = Vec::new();
-        let failed = process_each(&inputs, true, true, |input| {
+        let failed = process_each(&inputs, true, true, None, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -963,7 +981,7 @@ mod tests {
     async fn process_each_aborts_on_first_error_by_default() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "never".to_string()];
         let mut seen = Vec::new();
-        let err = process_each(&inputs, false, true, |input| {
+        let err = process_each(&inputs, false, true, None, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -971,5 +989,19 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("boom"));
         assert_eq!(seen, vec!["ok", "bad"]);
+    }
+
+    #[tokio::test]
+    async fn process_each_honors_max_downloads() {
+        let inputs = vec!["one".to_string(), "two".to_string(), "three".to_string()];
+        let mut seen = Vec::new();
+        let failed = process_each(&inputs, true, true, Some(2), |input| {
+            seen.push(input.to_string());
+            process_result(input)
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, 0);
+        assert_eq!(seen, vec!["one", "two"]);
     }
 }

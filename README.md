@@ -16,6 +16,8 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--simulate` previews the download plan without writing any files
 - `--dump-json` prints the raw InnerTube player response for scripting or debugging
 - `--batch-file` downloads many videos from a list in one run
+- `--ignore-errors` continues with the remaining inputs when one fails
+- `--max-downloads <N>` stops after handling at most N inputs
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - `--write-thumbnail` saves the video thumbnail image next to the download
 - `--write-subs` saves the video's caption track as a WebVTT file next to the download
@@ -75,6 +77,7 @@ Options:
       --download-archive <FILE>     Skip videos already recorded in FILE
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --ignore-errors               Continue with remaining inputs when one fails
+      --max-downloads <N>           Stop after handling at most N inputs
       --write-info-json             Write the raw player response to a .info.json file
       --print <TEMPLATE>            Print a template field after fetching info, then exit
   -q, --quiet                      Do not render a progress bar
@@ -140,6 +143,12 @@ rst-ytdlp --batch-file urls.txt
 ```
 
 Each line of the file is one URL or video id. Blank lines and lines starting with `#` are ignored.
+
+Stop after the first three successful downloads, and keep going past failures:
+
+```sh
+rst-ytdlp --batch-file urls.txt --ignore-errors --max-downloads 3
+```
 
 Choose the output file name:
 
