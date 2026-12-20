@@ -22,6 +22,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--sub-lang <LANG>` selects the caption language to save (default: en; falls back to the first track)
 - `--download-archive FILE` skips videos already recorded as downloaded in FILE
 - `--write-info-json` saves the raw InnerTube player response as a `.info.json` file next to the download
+- `--print` prints a metadata template such as `%(title)s` and exits without downloading
 - Automatic retries with exponential backoff for transient API errors (429, 5xx)
 - Downloads the best video and audio streams concurrently before merging
 - Graceful Ctrl-C handling that removes partial temporary files
@@ -74,6 +75,7 @@ Options:
       --download-archive <FILE>     Skip videos already recorded in FILE
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --write-info-json             Write the raw player response to a .info.json file
+      --print <TEMPLATE>            Print a template field after fetching info, then exit
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -202,6 +204,18 @@ rst-ytdlp --write-info-json "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 
 The metadata is written as `Title.info.json` next to the download, or
 according to `--output` when a template is given.
+
+Print a single metadata field for scripting and exit without downloading:
+
+```sh
+rst-ytdlp --print "%(title)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Templates accept the same fields as `--output`, for example:
+
+```sh
+rst-ytdlp --print "%(uploader)s - %(title)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
 
 Generate shell completions for your shell:
 

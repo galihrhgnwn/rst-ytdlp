@@ -110,6 +110,10 @@ struct Cli {
     /// Save the video metadata as a .info.json file next to the download
     #[arg(long)]
     write_info_json: bool,
+
+    /// Print a template field such as %(title)s after fetching info, then exit
+    #[arg(long, value_name = "TEMPLATE")]
+    print: Option<String>,
 }
 
 /// Shell for which to generate completion scripts.
@@ -301,6 +305,12 @@ async fn run_video(
         return Ok(());
     }
 
+    if let Some(template) = &cli.print {
+        let ext = resolve_print_ext(cli, &player, &details);
+        println!("{}", util::expand_output_template(template, &details, &ext));
+        return Ok(());
+    }
+
     if cli.write_thumbnail {
         match details.best_thumbnail_url() {
             Some(url) => {
@@ -447,6 +457,38 @@ fn info_json_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
             "{}.info.json",
             util::sanitize_filename(&details.title)
         )),
+    }
+}
+
+/// Resolve a representative file extension for `--print` templates.
+///
+/// The extension mirrors what a real run would produce: the merged or
+/// progressive container for video downloads, the chosen audio container
+/// for audio-only runs. When no plan can be built (for example because the
+/// video has no downloadable streams) it falls back to "mp4".
+fn resolve_print_ext(
+    cli: &Cli,
+    player: &model::PlayerResponse,
+    details: &model::VideoDetails,
+) -> String {
+    let resolver = |ext: &str| PathBuf::from(format!("out.{ext}"));
+    if let Ok(plan) = plan::build_plan(
+        cli.extract_audio,
+        &cli.audio_format,
+        cli.no_merge,
+        cli.format,
+        player,
+        details,
+        resolver,
+    ) {
+        match plan.kind {
+            plan::PlanKind::AudioOnly { target, .. } => target,
+            plan::PlanKind::Separate { video, .. } => video.ext().to_string(),
+            plan::PlanKind::Merged { video, .. } => video.ext().to_string(),
+            plan::PlanKind::Progressive { stream, .. } => stream.ext().to_string(),
+        }
+    } else {
+        "mp4".to_string()
     }
 }
 
@@ -757,6 +799,7 @@ mod tests {
         assert!(out.contains("--simulate"));
         assert!(out.contains("--completions"));
         assert!(out.contains("--write-info-json"));
+        assert!(out.contains("--print"));
     }
 
     #[test]
@@ -784,5 +827,59 @@ mod tests {
             info_json_output_path(&cli, &sample_details()),
             PathBuf::from("Me at the zoo.info.json")
         );
+    }
+
+    fn video_format(mime: &str, height: u32) -> model::Format {
+        model::Format {
+            itag: Some(133),
+            mime_type: Some(mime.to_string()),
+            url: Some("https://example.com/v".to_string()),
+            content_length: Some("1000".to_string()),
+            width: Some(640),
+            height: Some(height),
+            fps: Some(30),
+            quality_label: None,
+            bitrate: Some(500_000),
+            audio_channels: None,
+            audio_sample_rate: None,
+            approx_duration_ms: None,
+        }
+    }
+
+    fn audio_format() -> model::Format {
+        model::Format {
+            itag: Some(251),
+            mime_type: Some("audio/webm; codecs=\"opus\"".to_string()),
+            url: Some("https://example.com/a".to_string()),
+            content_length: Some("500".to_string()),
+            width: None,
+            height: None,
+            fps: None,
+            quality_label: None,
+            bitrate: Some(128_000),
+            audio_channels: Some(2),
+            audio_sample_rate: Some("48000".to_string()),
+            approx_duration_ms: None,
+        }
+    }
+
+    #[test]
+    fn print_ext_falls_back_to_mp4_without_streams() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(
+            resolve_print_ext(&cli, &model::PlayerResponse::default(), &sample_details()),
+            "mp4"
+        );
+    }
+
+    #[test]
+    fn print_ext_uses_merged_video_extension() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        let mut pr = model::PlayerResponse::default();
+        pr.streaming_data
+            .adaptive_formats
+            .push(video_format("video/mp4; codecs=\"avc1.640028\"", 720));
+        pr.streaming_data.adaptive_formats.push(audio_format());
+        assert_eq!(resolve_print_ext(&cli, &pr, &sample_details()), "mp4");
     }
 }
