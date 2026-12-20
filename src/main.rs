@@ -97,6 +97,11 @@ struct Cli {
     /// Skip videos already recorded in the given archive file
     #[arg(long, value_name = "FILE")]
     download_archive: Option<PathBuf>,
+
+    /// Download only the playlist items at the given 1-based positions.
+    /// Accepts comma-separated positions and ranges such as 1-3,5,8-
+    #[arg(long, value_name = "SPEC")]
+    playlist_items: Option<String>,
 }
 
 /// Shell for which to generate completion scripts.
@@ -175,6 +180,7 @@ async fn main() -> Result<()> {
         None => None,
     };
     let inputs = expand_playlists(&client, inputs).await?;
+    let inputs = apply_playlist_items(inputs, cli.playlist_items.as_deref())?;
 
     for (i, input) in inputs.iter().enumerate() {
         if inputs.len() > 1 && !cli.quiet {
@@ -221,6 +227,20 @@ async fn expand_playlists(client: &reqwest::Client, inputs: Vec<String>) -> Resu
         }
     }
     Ok(expanded)
+}
+
+/// Filter the expanded video list with `--playlist-items` when given.
+///
+/// Ranges are parsed once and applied to the 1-based position of each
+/// entry. When no spec is provided every entry is kept unchanged.
+fn apply_playlist_items(inputs: Vec<String>, spec: Option<&str>) -> Result<Vec<String>> {
+    match spec {
+        None => Ok(inputs),
+        Some(s) => {
+            let ranges = util::parse_index_ranges(s)?;
+            Ok(util::filter_by_index_ranges(inputs, &ranges))
+        }
+    }
 }
 
 /// Run the full pipeline for one video URL or ID.

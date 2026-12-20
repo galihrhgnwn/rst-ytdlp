@@ -1,7 +1,7 @@
 //! Small helpers shared across the crate.
 
 use crate::model::VideoDetails;
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
@@ -222,6 +222,67 @@ fn is_list_id_chars(s: &str) -> bool {
         .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Parse a `--playlist-items` spec into 1-based inclusive ranges.
+///
+/// The spec is a comma-separated list of positions or ranges: `5`,
+/// `1-3`, `2-` (to the end), and `-3` (from the start). Whitespace is
+/// allowed around separators. An error is returned for empty or malformed
+/// entries so bad specs fail loudly before any network request is made.
+pub fn parse_index_ranges(spec: &str) -> Result<Vec<(usize, usize)>> {
+    let parse_number = |s: &str| -> Result<usize> {
+        let v: usize = s
+            .parse()
+            .map_err(|_| anyhow!("invalid playlist item number: {s:?}"))?;
+        if v == 0 {
+            bail!("playlist item numbers start at 1");
+        }
+        Ok(v)
+    };
+
+    let mut ranges = Vec::new();
+    for part in spec.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            bail!("empty entry in playlist items spec");
+        }
+        let (start, end) = if let Some((a, b)) = part.split_once('-') {
+            let a = a.trim();
+            let b = b.trim();
+            if a.is_empty() && b.is_empty() {
+                bail!("playlist item range '-' is not valid");
+            }
+            let start = if a.is_empty() { 1 } else { parse_number(a)? };
+            let end = if b.is_empty() {
+                usize::MAX
+            } else {
+                parse_number(b)?
+            };
+            if start > end && end != usize::MAX {
+                bail!("playlist item range {part} is reversed");
+            }
+            (start, end)
+        } else {
+            let v = parse_number(part)?;
+            (v, v)
+        };
+        ranges.push((start, end));
+    }
+    Ok(ranges)
+}
+
+/// Keep only the entries whose 1-based position falls inside one of the
+/// parsed ranges, preserving the original order.
+pub fn filter_by_index_ranges(ids: Vec<String>, ranges: &[(usize, usize)]) -> Vec<String> {
+    ids.into_iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let pos = i + 1;
+            ranges.iter().any(|&(s, e)| pos >= s && pos <= e)
+        })
+        .map(|(_, id)| id)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +342,74 @@ mod tests {
         let set = load_archive(&path).unwrap();
         assert!(set.contains("jNQXAC9IVRw"));
         assert!(set.contains("abcABC123XYZ"));
+    }
+
+    #[test]
+    fn parse_index_ranges_handles_single_positions() {
+        assert_eq!(parse_index_ranges("5").unwrap(), vec![(5, 5)]);
+        assert_eq!(
+            parse_index_ranges("1,3,7").unwrap(),
+            vec![(1, 1), (3, 3), (7, 7)]
+        );
+    }
+
+    #[test]
+    fn parse_index_ranges_handles_explicit_ranges() {
+        assert_eq!(parse_index_ranges("1-3").unwrap(), vec![(1, 3)]);
+        assert_eq!(
+            parse_index_ranges("2-5,8-10").unwrap(),
+            vec![(2, 5), (8, 10)]
+        );
+    }
+
+    #[test]
+    fn parse_index_ranges_handles_open_ended_ranges() {
+        assert_eq!(parse_index_ranges("2-").unwrap(), vec![(2, usize::MAX)]);
+        assert_eq!(parse_index_ranges("-3").unwrap(), vec![(1, 3)]);
+    }
+
+    #[test]
+    fn parse_index_ranges_allows_padding_whitespace() {
+        assert_eq!(
+            parse_index_ranges(" 1 - 3 , 5 ").unwrap(),
+            vec![(1, 3), (5, 5)]
+        );
+    }
+
+    #[test]
+    fn parse_index_ranges_rejects_malformed_specs() {
+        assert!(parse_index_ranges("").is_err());
+        assert!(parse_index_ranges(",").is_err());
+        assert!(parse_index_ranges("0").is_err());
+        assert!(parse_index_ranges("abc").is_err());
+        assert!(parse_index_ranges("-").is_err());
+        assert!(parse_index_ranges("3-1").is_err());
+        assert!(parse_index_ranges("1-").is_ok());
+    }
+
+    #[test]
+    fn filter_by_index_ranges_keeps_only_matching_positions() {
+        let ids = vec![
+            "a".to_string(),
+            "b".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+            "e".to_string(),
+        ];
+        let ranges = parse_index_ranges("2-3,5").unwrap();
+        assert_eq!(
+            filter_by_index_ranges(ids, &ranges),
+            vec!["b".to_string(), "c".to_string(), "e".to_string()]
+        );
+    }
+
+    #[test]
+    fn filter_by_index_ranges_open_end_keeps_tail() {
+        let ids = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let ranges = parse_index_ranges("2-").unwrap();
+        assert_eq!(
+            filter_by_index_ranges(ids, &ranges),
+            vec!["b".to_string(), "c".to_string()]
+        );
     }
 }

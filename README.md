@@ -27,6 +27,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Clearer errors when a video is a livestream or premiere and cannot be downloaded
 - Shell completions for bash, zsh, fish, powershell, and elvish
 - Playlist support: pass a playlist URL or id (PL..., UU..., OLAK5uy_...) to download every video in it
+- `--playlist-items` selects a subset of a playlist by position (e.g. `1-3,5,8-`)
 - YouTube-only by design: one site, done well
 
 ## Requirements
@@ -176,6 +177,18 @@ rst-ytdlp --download-archive archive.txt --batch-file urls.txt
 
 Each successful download appends its video id to the archive file. Videos
 whose id is already in the file are skipped without contacting YouTube.
+
+Download a particular slice of a playlist (positions are 1-based; the spec
+accepts single numbers, ranges, and open-ended ranges):
+
+```sh
+rst-ytdlp --playlist-items 1-3 "https://www.youtube.com/playlist?list=PL..."
+rst-ytdlp --playlist-items 5,8- "https://www.youtube.com/playlist?list=PL..."
+```
+
+`1-3` downloads the first three videos, `5` only the fifth, `8-` everything
+from the eighth onward, and `-3` the first three. Positions refer to the
+order of the expanded playlist for the run.
 
 Generate shell completions for your shell:
 
