@@ -74,6 +74,7 @@ fn player(
             formats: combined_formats,
             adaptive_formats: adaptive,
         },
+        captions: Default::default(),
         video_details: VideoDetails {
             video_id: "jNQXAC9IVRw".to_string(),
             title: "Me at the zoo".to_string(),

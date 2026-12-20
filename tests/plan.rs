@@ -55,6 +55,7 @@ fn player(videos: Vec<Format>, audios: Vec<Format>, combineds: Vec<Format>) -> P
             formats: combineds,
             adaptive_formats: adaptive,
         },
+        captions: Default::default(),
         video_details: VideoDetails {
             video_id: "jNQXAC9IVRw".to_string(),
             title: "Me at the zoo".to_string(),

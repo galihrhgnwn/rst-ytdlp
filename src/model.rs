@@ -12,7 +12,40 @@ pub struct PlayerResponse {
     #[serde(default)]
     pub streaming_data: StreamingData,
     #[serde(default)]
+    pub captions: Captions,
+    #[serde(default)]
     pub video_details: VideoDetails,
+}
+
+/// Caption tracks advertised by the player response.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // deserialization target; fields are populated from the API
+pub struct Captions {
+    #[serde(default)]
+    pub player_captions_tracklist_renderer: PlayerCaptionsTracklistRenderer,
+}
+
+/// Container for the list of caption tracks.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // deserialization target; fields are populated from the API
+pub struct PlayerCaptionsTracklistRenderer {
+    #[serde(default)]
+    pub caption_tracks: Vec<CaptionTrack>,
+}
+
+/// A single caption track with its download URL and language.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // deserialization target; fields are populated from the API
+pub struct CaptionTrack {
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub language_code: Option<String>,
+    #[serde(default)]
+    pub name: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

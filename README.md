@@ -18,6 +18,8 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--batch-file` downloads many videos from a list in one run
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - `--write-thumbnail` saves the video thumbnail image next to the download
+- `--write-subs` saves the video's caption track as a WebVTT file next to the download
+- `--sub-lang <LANG>` selects the caption language to save (default: en; falls back to the first track)
 - Automatic retries with exponential backoff for transient API errors (429, 5xx)
 - Downloads the best video and audio streams concurrently before merging
 - Graceful Ctrl-C handling that removes partial temporary files
@@ -64,6 +66,8 @@ Options:
       --batch-file <FILE>           Read video URLs or IDs from a file, one per line
       --completions <SHELL>         Generate shell completions and exit [possible values: bash, zsh, fish, powershell, elvish]
       --proxy <URL>                Route HTTP traffic through a proxy (e.g. http://proxy:8080)
+      --write-subs                  Save the video's caption track as WebVTT
+      --sub-lang <LANG>             Caption language code [default: en]
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -148,6 +152,18 @@ Save the video thumbnail next to the download:
 
 ```sh
 rst-ytdlp --write-thumbnail "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Save captions alongside the video (default language is English):
+
+```sh
+rst-ytdlp --write-subs "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Pick the caption language explicitly:
+
+```sh
+rst-ytdlp --write-subs --sub-lang id "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 Generate shell completions for your shell:

@@ -4,6 +4,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser, ValueEnum};
 
 mod api;
+mod captions;
 mod dl;
 mod fmt;
 mod merge;
@@ -83,6 +84,14 @@ struct Cli {
     /// Route all HTTP traffic through a proxy (e.g. http://proxy:8080)
     #[arg(long, value_name = "URL")]
     proxy: Option<String>,
+
+    /// Save the video's caption track as a WebVTT file next to the download
+    #[arg(long)]
+    write_subs: bool,
+
+    /// Language code of the caption track to save (default: en)
+    #[arg(long, value_name = "LANG", default_value = "en")]
+    sub_lang: String,
 }
 
 /// Shell for which to generate completion scripts.
@@ -247,6 +256,42 @@ async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<(
         }
     }
 
+    if cli.write_subs {
+        match captions::pick_caption_track(&player, &cli.sub_lang) {
+            Some(track) => match track.base_url.as_deref() {
+                Some(url) => {
+                    let resp = client
+                        .get(url)
+                        .send()
+                        .await
+                        .context("failed to fetch the caption track")?;
+                    let status = resp.status();
+                    let xml = resp
+                        .text()
+                        .await
+                        .context("failed to read the caption track")?;
+                    if !status.is_success() {
+                        bail!("caption track request returned HTTP {status}");
+                    }
+                    let vtt = captions::xml_to_vtt(&xml)?;
+                    let out = subtitle_output_path(cli, &details);
+                    std::fs::write(&out, vtt).context("failed to write the subtitle file")?;
+                    if !cli.quiet {
+                        println!("[rst-ytdlp] saved {}", out.display());
+                    }
+                }
+                None if !cli.quiet => {
+                    eprintln!("[rst-ytdlp] caption track has no download URL; skipping");
+                }
+                None => {}
+            },
+            None if !cli.quiet => {
+                eprintln!("[rst-ytdlp] no caption tracks available; skipping");
+            }
+            None => {}
+        }
+    }
+
     let produced = run_download(cli, client, &player, &details, &video_id).await?;
 
     if !cli.quiet {
@@ -289,6 +334,24 @@ fn thumbnail_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
             out
         }
         None => PathBuf::from(format!("{}.jpg", util::sanitize_filename(&details.title))),
+    }
+}
+
+/// Resolve the output path for the downloaded subtitle file.
+///
+/// Templates expand with a ".vtt" extension, literal paths get their
+/// extension replaced, and without --output the title is used.
+fn subtitle_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
+    match &cli.output {
+        Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
+            util::expand_output_template(&p.to_string_lossy(), details, "vtt"),
+        ),
+        Some(p) => {
+            let mut out = p.clone();
+            out.set_extension("vtt");
+            out
+        }
+        None => PathBuf::from(format!("{}.vtt", util::sanitize_filename(&details.title))),
     }
 }
 
@@ -491,6 +554,33 @@ mod tests {
         assert_eq!(
             thumbnail_output_path(&cli, &sample_details()),
             PathBuf::from("Me at the zoo.jpg")
+        );
+    }
+
+    #[test]
+    fn subtitle_path_literal_uses_vtt_extension() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "custom.mp4"]);
+        assert_eq!(
+            subtitle_output_path(&cli, &sample_details()),
+            PathBuf::from("custom.vtt")
+        );
+    }
+
+    #[test]
+    fn subtitle_path_template_expands_with_vtt() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s"]);
+        assert_eq!(
+            subtitle_output_path(&cli, &sample_details()),
+            PathBuf::from("jNQXAC9IVRw.vtt")
+        );
+    }
+
+    #[test]
+    fn subtitle_path_defaults_to_title() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(
+            subtitle_output_path(&cli, &sample_details()),
+            PathBuf::from("Me at the zoo.vtt")
         );
     }
 
