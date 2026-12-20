@@ -22,9 +22,6 @@ pub(crate) const INNERTUBE_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
 /// Client versions that currently return playable, direct-URL formats.
 const CLIENTS: &[(&str, &str, u32)] = &[("ANDROID", "20.05.33", 34), ("ANDROID", "20.08.41", 34)];
 
-/// Maximum number of attempts for a single InnerTube request.
-const MAX_API_ATTEMPTS: usize = 3;
-
 /// Wait seconds after a transient failure. Honors `Retry-After` when the
 /// server sends it, capped at 30 seconds so callers stay responsive.
 fn retry_wait_secs(retry_after: Option<u64>, attempt: usize) -> u64 {
@@ -117,7 +114,7 @@ pub async fn fetch_player_response(
             let resp = match request.send().await {
                 Ok(r) => r,
                 Err(e) => {
-                    if attempt + 1 < MAX_API_ATTEMPTS {
+                    if attempt + 1 < crate::dl::max_attempts() {
                         attempt += 1;
                         tokio::time::sleep(Duration::from_secs(backoff_delay(attempt - 1))).await;
                         continue;
@@ -128,7 +125,7 @@ pub async fn fetch_player_response(
             };
 
             let status = resp.status();
-            if is_retryable_status(status.as_u16()) && attempt + 1 < MAX_API_ATTEMPTS {
+            if is_retryable_status(status.as_u16()) && attempt + 1 < crate::dl::max_attempts() {
                 attempt += 1;
                 let retry_after = resp
                     .headers()

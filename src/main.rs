@@ -102,6 +102,10 @@ struct Cli {
     /// Accepts comma-separated positions and ranges such as 1-3,5,8-
     #[arg(long, value_name = "SPEC")]
     playlist_items: Option<String>,
+
+    /// Number of attempts for each network request, including the first
+    #[arg(long, default_value_t = 3)]
+    retries: u32,
 }
 
 /// Shell for which to generate completion scripts.
@@ -117,6 +121,7 @@ enum Shell {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    dl::set_max_attempts(cli.retries as usize);
     if cli.verbose {
         std::env::set_var("RUST_LOG", "info");
     }

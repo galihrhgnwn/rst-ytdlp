@@ -8,10 +8,22 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::AsyncWriteExt;
 
-/// Maximum number of attempts for downloading a single stream.
-const MAX_ATTEMPTS: usize = 3;
+/// Maximum number of attempts for downloading a single stream. The CLI sets
+/// this once at startup from --retries; tests rely on the default of 3.
+static MAX_ATTEMPTS: AtomicUsize = AtomicUsize::new(3);
+
+/// Configure the maximum attempt count, clamped to at least 1.
+pub fn set_max_attempts(n: usize) {
+    MAX_ATTEMPTS.store(n.max(1), Ordering::Relaxed);
+}
+
+/// The current maximum attempt count.
+pub fn max_attempts() -> usize {
+    MAX_ATTEMPTS.load(Ordering::Relaxed)
+}
 
 /// True when an HTTP status indicates a transient failure worth retrying.
 pub fn is_retryable_status(status: u16) -> bool {
@@ -35,7 +47,7 @@ pub async fn download(
         let resp = match client.get(url).send().await {
             Ok(r) => r,
             Err(e) => {
-                if attempt + 1 < MAX_ATTEMPTS {
+                if attempt + 1 < MAX_ATTEMPTS.load(Ordering::Relaxed) {
                     attempt += 1;
                     if !quiet {
                         eprintln!(
@@ -51,7 +63,9 @@ pub async fn download(
         };
 
         let status = resp.status();
-        if is_retryable_status(status.as_u16()) && attempt + 1 < MAX_ATTEMPTS {
+        if is_retryable_status(status.as_u16())
+            && attempt + 1 < MAX_ATTEMPTS.load(Ordering::Relaxed)
+        {
             attempt += 1;
             let wait = resp
                 .headers()

@@ -71,6 +71,7 @@ Options:
       --write-subs                  Save the video's caption track as WebVTT
       --sub-lang <LANG>             Caption language code [default: en]
       --download-archive <FILE>     Skip videos already recorded in FILE
+      --retries <RETRIES>           Number of attempts per request [default: 3]
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
