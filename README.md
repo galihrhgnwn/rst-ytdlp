@@ -20,6 +20,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--write-thumbnail` saves the video thumbnail image next to the download
 - `--write-subs` saves the video's caption track as a WebVTT file next to the download
 - `--sub-lang <LANG>` selects the caption language to save (default: en; falls back to the first track)
+- `--download-archive FILE` skips videos already recorded as downloaded in FILE
 - Automatic retries with exponential backoff for transient API errors (429, 5xx)
 - Downloads the best video and audio streams concurrently before merging
 - Graceful Ctrl-C handling that removes partial temporary files
@@ -68,6 +69,7 @@ Options:
       --proxy <URL>                Route HTTP traffic through a proxy (e.g. http://proxy:8080)
       --write-subs                  Save the video's caption track as WebVTT
       --sub-lang <LANG>             Caption language code [default: en]
+      --download-archive <FILE>     Skip videos already recorded in FILE
   -q, --quiet                      Do not render a progress bar
   -v, --verbose                    Print extra diagnostics
   -h, --help                       Print help
@@ -165,6 +167,15 @@ Pick the caption language explicitly:
 ```sh
 rst-ytdlp --write-subs --sub-lang id "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+Download only videos not yet recorded in an archive, and skip them on future runs:
+
+```sh
+rst-ytdlp --download-archive archive.txt --batch-file urls.txt
+```
+
+Each successful download appends its video id to the archive file. Videos
+whose id is already in the file are skipped without contacting YouTube.
 
 Generate shell completions for your shell:
 

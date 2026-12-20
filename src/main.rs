@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -92,6 +93,10 @@ struct Cli {
     /// Language code of the caption track to save (default: en)
     #[arg(long, value_name = "LANG", default_value = "en")]
     sub_lang: String,
+
+    /// Skip videos already recorded in the given archive file
+    #[arg(long, value_name = "FILE")]
+    download_archive: Option<PathBuf>,
 }
 
 /// Shell for which to generate completion scripts.
@@ -165,13 +170,17 @@ async fn main() -> Result<()> {
 
     let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
     let client = api::http_client(cli.proxy.as_deref()).context("failed to build HTTP client")?;
+    let archive = match &cli.download_archive {
+        Some(path) => Some(util::load_archive(path)?),
+        None => None,
+    };
     let inputs = expand_playlists(&client, inputs).await?;
 
     for (i, input) in inputs.iter().enumerate() {
         if inputs.len() > 1 && !cli.quiet {
             eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
         }
-        run_video(&cli, &client, input).await?;
+        run_video(&cli, &client, input, archive.as_ref()).await?;
     }
 
     Ok(())
@@ -184,6 +193,14 @@ fn resolve_inputs(url: Option<&str>, batch_file: Option<&Path>) -> Result<Vec<St
         (None, None) => bail!("a video URL or --batch-file is required"),
         (Some(u), None) => Ok(vec![u.to_string()]),
         (None, Some(path)) => util::read_batch_file(path),
+    }
+}
+
+/// True when the download archive records the video id.
+fn archived(archive: Option<&HashSet<String>>, video_id: &str) -> bool {
+    match archive {
+        Some(set) => set.contains(video_id),
+        None => false,
     }
 }
 
@@ -207,9 +224,24 @@ async fn expand_playlists(client: &reqwest::Client, inputs: Vec<String>) -> Resu
 }
 
 /// Run the full pipeline for one video URL or ID.
-async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<()> {
+async fn run_video(
+    cli: &Cli,
+    client: &reqwest::Client,
+    input: &str,
+    archive: Option<&HashSet<String>>,
+) -> Result<()> {
     let video_id = util::parse_video_id(input)
         .ok_or_else(|| anyhow!("could not parse a video id from {:?}", input))?;
+
+    if archived(archive, &video_id) {
+        if !cli.quiet {
+            eprintln!(
+                "[rst-ytdlp] {} already recorded in archive; skipping",
+                video_id
+            );
+        }
+        return Ok(());
+    }
 
     if !cli.quiet {
         eprintln!("[rst-ytdlp] fetching info for {}", video_id);
@@ -293,6 +325,10 @@ async fn run_video(cli: &Cli, client: &reqwest::Client, input: &str) -> Result<(
     }
 
     let produced = run_download(cli, client, &player, &details, &video_id).await?;
+
+    if let Some(path) = &cli.download_archive {
+        util::append_to_archive(path, &video_id)?;
+    }
 
     if !cli.quiet {
         for p in &produced {
@@ -508,6 +544,15 @@ mod tests {
                 "jNQXAC9IVRw".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn archived_reports_membership() {
+        let mut set = HashSet::new();
+        set.insert("jNQXAC9IVRw".to_string());
+        assert!(archived(Some(&set), "jNQXAC9IVRw"));
+        assert!(!archived(Some(&set), "otherID0000000"));
+        assert!(!archived(None, "jNQXAC9IVRw"));
     }
 
     fn sample_details() -> model::VideoDetails {

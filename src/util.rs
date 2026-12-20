@@ -2,6 +2,8 @@
 
 use crate::model::VideoDetails;
 use anyhow::{bail, Context, Result};
+use std::collections::HashSet;
+use std::io::Write;
 use std::path::Path;
 
 /// Accepts a full YouTube URL or a bare 11-character video id.
@@ -122,6 +124,40 @@ pub fn read_batch_file(path: &Path) -> Result<Vec<String>> {
     Ok(entries)
 }
 
+/// Read a download archive file into a set of recorded video ids.
+///
+/// The archive lists one video id per line; blank lines and lines starting
+/// with '#' are ignored. A missing file is treated as an empty archive.
+pub fn load_archive(path: &Path) -> Result<HashSet<String>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        Err(e) => {
+            return Err(e).with_context(|| format!("cannot read archive file {}", path.display()));
+        }
+    };
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect())
+}
+
+/// Append a video id to the download archive file.
+///
+/// The file is opened in append mode so parallel runs do not clobber each
+/// other's records.
+pub fn append_to_archive(path: &Path, video_id: &str) -> Result<()> {
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .with_context(|| format!("cannot open archive file {}", path.display()))?;
+    writeln!(f, "{}", video_id)
+        .with_context(|| format!("cannot write archive file {}", path.display()))
+}
+
 /// True when the string contains an output template placeholder such as
 /// `%(title)s`.
 pub fn has_template_placeholder(template: &str) -> bool {
@@ -216,5 +252,34 @@ mod tests {
         assert!(parse_playlist_id("PLshort").is_none());
         assert!(parse_playlist_id("").is_none());
         assert!(parse_playlist_id("PLsPm3MvV0rh7kEAtiZAOxjs3TAhSCYzRb!bad").is_none());
+    }
+
+    #[test]
+    fn load_archive_reads_recorded_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.txt");
+        std::fs::write(&path, "# downloaded\n\njNQXAC9IVRw\nabcABC123XYZ \n").unwrap();
+        let set = load_archive(&path).unwrap();
+        assert!(set.contains("jNQXAC9IVRw"));
+        assert!(set.contains("abcABC123XYZ"));
+        assert_eq!(set.len(), 2);
+    }
+
+    #[test]
+    fn load_archive_missing_file_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nope.txt");
+        assert!(load_archive(&path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn append_to_archive_records_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("archive.txt");
+        append_to_archive(&path, "jNQXAC9IVRw").unwrap();
+        append_to_archive(&path, "abcABC123XYZ").unwrap();
+        let set = load_archive(&path).unwrap();
+        assert!(set.contains("jNQXAC9IVRw"));
+        assert!(set.contains("abcABC123XYZ"));
     }
 }
