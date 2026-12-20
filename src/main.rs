@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -107,6 +108,10 @@ struct Cli {
     #[arg(long, default_value_t = 3)]
     retries: u32,
 
+    /// Continue with the remaining inputs when one fails
+    #[arg(long)]
+    ignore_errors: bool,
+
     /// Save the video metadata as a .info.json file next to the download
     #[arg(long)]
     write_info_json: bool,
@@ -195,11 +200,9 @@ async fn main() -> Result<()> {
     let inputs = expand_playlists(&client, inputs).await?;
     let inputs = apply_playlist_items(inputs, cli.playlist_items.as_deref())?;
 
-    for (i, input) in inputs.iter().enumerate() {
-        if inputs.len() > 1 && !cli.quiet {
-            eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
-        }
-        run_video(&cli, &client, input, archive.as_ref()).await?;
+    let failed = run_all_videos(&cli, &client, &inputs, archive.as_ref()).await?;
+    if failed > 0 && !cli.quiet {
+        eprintln!("[rst-ytdlp] {} input(s) failed", failed);
     }
 
     Ok(())
@@ -254,6 +257,56 @@ fn apply_playlist_items(inputs: Vec<String>, spec: Option<&str>) -> Result<Vec<S
             Ok(util::filter_by_index_ranges(inputs, &ranges))
         }
     }
+}
+
+/// Run the per-video pipeline for every input.
+///
+/// When `--ignore-errors` is set, a failing video is reported to stderr
+/// and the run continues with the next input; otherwise the first error
+/// aborts the whole run. Returns the number of inputs that failed.
+async fn run_all_videos(
+    cli: &Cli,
+    client: &reqwest::Client,
+    inputs: &[String],
+    archive: Option<&HashSet<String>>,
+) -> Result<usize> {
+    process_each(inputs, cli.ignore_errors, cli.quiet, |input| {
+        run_video(cli, client, input, archive)
+    })
+    .await
+}
+
+/// Drive a per-input task, honoring `--ignore-errors`.
+///
+/// This is kept separate from the download pipeline so its batching
+/// semantics can be tested without any network access. The input
+/// lifetime is carried through the callback so the returned future may
+/// borrow from the input it is given.
+async fn process_each<'a, F, Fut>(
+    inputs: &'a [String],
+    ignore_errors: bool,
+    quiet: bool,
+    mut task: F,
+) -> Result<usize>
+where
+    F: FnMut(&'a str) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let mut failed = 0usize;
+    for (i, input) in inputs.iter().enumerate() {
+        if inputs.len() > 1 && !quiet {
+            eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
+        }
+        if let Err(e) = task(input).await {
+            if ignore_errors {
+                eprintln!("[rst-ytdlp] error for {}: {:#}", input, e);
+                failed += 1;
+            } else {
+                return Err(e);
+            }
+        }
+    }
+    Ok(failed)
 }
 
 /// Run the full pipeline for one video URL or ID.
@@ -800,6 +853,7 @@ mod tests {
         assert!(out.contains("--completions"));
         assert!(out.contains("--write-info-json"));
         assert!(out.contains("--print"));
+        assert!(out.contains("--ignore-errors"));
     }
 
     #[test]
@@ -881,5 +935,41 @@ mod tests {
             .push(video_format("video/mp4; codecs=\"avc1.640028\"", 720));
         pr.streaming_data.adaptive_formats.push(audio_format());
         assert_eq!(resolve_print_ext(&cli, &pr, &sample_details()), "mp4");
+    }
+
+    async fn process_result(input: &str) -> Result<()> {
+        if input == "bad" {
+            Err(anyhow!("boom"))
+        } else {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn process_each_reports_failures_and_continues() {
+        let inputs = vec!["ok".to_string(), "bad".to_string(), "also-ok".to_string()];
+        let mut seen = Vec::new();
+        let failed = process_each(&inputs, true, true, |input| {
+            seen.push(input.to_string());
+            process_result(input)
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, 1);
+        assert_eq!(seen, vec!["ok", "bad", "also-ok"]);
+    }
+
+    #[tokio::test]
+    async fn process_each_aborts_on_first_error_by_default() {
+        let inputs = vec!["ok".to_string(), "bad".to_string(), "never".to_string()];
+        let mut seen = Vec::new();
+        let err = process_each(&inputs, false, true, |input| {
+            seen.push(input.to_string());
+            process_result(input)
+        })
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("boom"));
+        assert_eq!(seen, vec!["ok", "bad"]);
     }
 }

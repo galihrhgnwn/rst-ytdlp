@@ -74,6 +74,7 @@ Options:
       --sub-lang <LANG>             Caption language code [default: en]
       --download-archive <FILE>     Skip videos already recorded in FILE
       --retries <RETRIES>           Number of attempts per request [default: 3]
+      --ignore-errors               Continue with remaining inputs when one fails
       --write-info-json             Write the raw player response to a .info.json file
       --print <TEMPLATE>            Print a template field after fetching info, then exit
   -q, --quiet                      Do not render a progress bar
