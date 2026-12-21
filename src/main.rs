@@ -8,6 +8,7 @@ use clap::{CommandFactory, Parser, ValueEnum};
 
 mod api;
 mod captions;
+mod cookies;
 mod dl;
 mod fmt;
 mod merge;
@@ -125,6 +126,10 @@ struct Cli {
     #[arg(long, value_name = "RATE")]
     limit_rate: Option<String>,
 
+    /// Load cookies from a Netscape-format cookie file
+    #[arg(long, value_name = "FILE")]
+    cookies: Option<PathBuf>,
+
     /// Fetch metadata and sidecars without downloading the media streams
     #[arg(long)]
     skip_download: bool,
@@ -155,6 +160,10 @@ async fn main() -> Result<()> {
     if let Some(rate) = &cli.limit_rate {
         dl::set_rate_limit(dl::parse_rate_limit(rate)?);
     }
+    let cookie_jar = match &cli.cookies {
+        Some(path) => Some(cookies::load_cookies_file(path)?),
+        None => None,
+    };
     if cli.verbose {
         std::env::set_var("RUST_LOG", "info");
     }
@@ -212,7 +221,8 @@ async fn main() -> Result<()> {
     }
 
     let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
-    let client = api::http_client(cli.proxy.as_deref()).context("failed to build HTTP client")?;
+    let client = api::http_client(cli.proxy.as_deref(), cookie_jar)
+        .context("failed to build HTTP client")?;
     let archive = match &cli.download_archive {
         Some(path) => Some(util::load_archive(path)?),
         None => None,
@@ -1012,6 +1022,14 @@ mod tests {
         assert_eq!(cli.limit_rate.as_deref(), Some("1M"));
         let cli = Cli::parse_from(["rst-ytdlp"]);
         assert_eq!(cli.limit_rate, None);
+    }
+
+    #[test]
+    fn cookies_flag_parses() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--cookies", "cookies.txt"]);
+        assert_eq!(cli.cookies.as_deref(), Some(Path::new("cookies.txt")));
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert!(cli.cookies.is_none());
     }
 
     async fn process_result(input: &str) -> Result<()> {

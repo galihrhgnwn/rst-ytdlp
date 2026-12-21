@@ -5,11 +5,13 @@
 //! client returns formats with direct download URLs.
 
 use anyhow::{anyhow, Context, Result};
+use reqwest::cookie::Jar;
 use reqwest::header::{HeaderValue, USER_AGENT};
 use serde_json::json;
 
 use crate::dl::{backoff_delay, is_retryable_status};
 use crate::model::{PlayerResponse, VideoDetails};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// A modern desktop browser user agent, used for the watch page warm-up.
@@ -48,14 +50,20 @@ fn extract_visitor_data(html: &str) -> Option<String> {
 /// When `proxy` is given, all HTTP traffic is routed through that proxy
 /// server. An invalid proxy URL is rejected here rather than at request
 /// time.
-pub fn http_client(proxy: Option<&str>) -> Result<reqwest::Client> {
+pub fn http_client(proxy: Option<&str>, jar: Option<Jar>) -> Result<reqwest::Client> {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(USER_AGENT, HeaderValue::from_static(BROWSER_UA));
 
     let mut builder = reqwest::Client::builder()
         .default_headers(headers)
-        .cookie_store(true)
         .gzip(true);
+    if let Some(jar) = jar {
+        // Use the caller-provided cookies; they replace the default jar
+        // so the session still accumulates cookies as requests are made.
+        builder = builder.cookie_provider(Arc::new(jar));
+    } else {
+        builder = builder.cookie_store(true);
+    }
     if let Some(url) = proxy {
         let proxy =
             reqwest::Proxy::all(url).with_context(|| format!("invalid proxy URL: {url}"))?;
@@ -207,18 +215,24 @@ mod tests {
 
     #[test]
     fn http_client_accepts_valid_proxy() {
-        let client = http_client(Some("http://127.0.0.1:8080")).unwrap();
+        let client = http_client(Some("http://127.0.0.1:8080"), None).unwrap();
         let _ = client;
     }
 
     #[test]
     fn http_client_rejects_invalid_proxy() {
-        assert!(http_client(Some("not a url")).is_err());
+        assert!(http_client(Some("not a url"), None).is_err());
     }
 
     #[test]
     fn http_client_without_proxy_builds() {
-        assert!(http_client(None).is_ok());
+        assert!(http_client(None, None).is_ok());
+    }
+
+    #[test]
+    fn http_client_accepts_a_cookie_jar() {
+        let client = http_client(None, Some(Jar::default())).unwrap();
+        let _ = client;
     }
 
     #[test]
