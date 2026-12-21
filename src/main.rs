@@ -109,6 +109,15 @@ struct Cli {
     #[arg(long, value_name = "SPEC")]
     playlist_items: Option<String>,
 
+    /// Stop expanding the playlist at the given 1-based position.
+    /// Combined with --playlist-start this selects a single window.
+    #[arg(long, value_name = "N")]
+    playlist_end: Option<usize>,
+
+    /// Start expanding the playlist at the given 1-based position.
+    #[arg(long, value_name = "N")]
+    playlist_start: Option<usize>,
+
     /// Number of attempts for each network request, including the first
     #[arg(long, default_value_t = 3)]
     retries: u32,
@@ -246,7 +255,12 @@ async fn main() -> Result<()> {
         None => None,
     };
     let inputs = expand_playlists(&client, inputs).await?;
-    let inputs = apply_playlist_items(inputs, cli.playlist_items.as_deref())?;
+    let spec = build_playlist_spec(
+        cli.playlist_items.as_deref(),
+        cli.playlist_start,
+        cli.playlist_end,
+    );
+    let inputs = apply_playlist_items(inputs, spec.as_deref())?;
 
     let failed = run_all_videos(&cli, &client, &inputs, archive.as_ref()).await?;
     if failed > 0 && !cli.quiet {
@@ -296,6 +310,34 @@ async fn expand_playlists(client: &reqwest::Client, inputs: Vec<String>) -> Resu
         }
     }
     Ok(expanded)
+}
+
+/// Build the 1-based range spec from `--playlist-items`, `--playlist-start`,
+/// and `--playlist-end`.
+///
+/// The start/end bounds become a single open-ended or closed range; when
+/// `--playlist-items` is also present the two are merged into one comma
+/// separated spec whose ranges are OR-ed together during filtering.
+fn build_playlist_spec(
+    items: Option<&str>,
+    start: Option<usize>,
+    end: Option<usize>,
+) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(s) = items.filter(|s| !s.trim().is_empty()) {
+        parts.push(s.to_string());
+    }
+    match (start, end) {
+        (Some(a), Some(b)) => parts.push(format!("{a}-{b}")),
+        (Some(a), None) => parts.push(format!("{a}-")),
+        (None, Some(b)) => parts.push(format!("-{b}")),
+        (None, None) => {}
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(","))
+    }
 }
 
 /// Filter the expanded video list with `--playlist-items` when given.
@@ -1220,6 +1262,41 @@ mod tests {
     fn filesize_filter_rejects_malformed_values() {
         let cli = Cli::parse_from(["rst-ytdlp", "--max-filesize", "abc", "jNQXAC9IVRw"]);
         assert!(filesize_out_of_range(&cli, 123).is_err());
+    }
+
+    #[test]
+    fn playlist_bounds_spec_builds_ranges() {
+        assert_eq!(build_playlist_spec(None, None, None), None);
+        assert_eq!(
+            build_playlist_spec(None, Some(3), None),
+            Some("3-".to_string())
+        );
+        assert_eq!(
+            build_playlist_spec(None, None, Some(5)),
+            Some("-5".to_string())
+        );
+        assert_eq!(
+            build_playlist_spec(None, Some(3), Some(6)),
+            Some("3-6".to_string())
+        );
+        assert_eq!(
+            build_playlist_spec(Some("1-2"), Some(3), Some(6)),
+            Some("1-2,3-6".to_string())
+        );
+        assert_eq!(build_playlist_spec(Some("  "), None, None), None);
+    }
+
+    #[test]
+    fn playlist_bounds_filter_applies_to_expanded_inputs() {
+        let inputs = vec![
+            "a".to_string(),
+            "b".to_string(),
+            "c".to_string(),
+            "d".to_string(),
+        ];
+        let spec = build_playlist_spec(None, Some(2), Some(3));
+        let out = apply_playlist_items(inputs, spec.as_deref()).unwrap();
+        assert_eq!(out, vec!["b".to_string(), "c".to_string()]);
     }
 
     #[test]
