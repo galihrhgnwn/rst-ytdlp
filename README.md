@@ -18,6 +18,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--batch-file` downloads many videos from a list in one run
 - `--ignore-errors` continues with the remaining inputs when one fails
 - `--max-downloads <N>` stops after handling at most N inputs
+- `--concurrent-downloads <N>` downloads up to N videos at the same time (default: 1)
 - `--sleep-interval <SECONDS>` waits between inputs to stay under rate limits
 - `--limit-rate <RATE>` throttles downloads to at most RATE bytes/second (K/M/G suffixes supported)
 - `--cookies FILE` loads a Netscape-format cookie file for logged-in or region-gated downloads
@@ -82,6 +83,7 @@ Options:
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --ignore-errors               Continue with remaining inputs when one fails
       --max-downloads <N>           Stop after handling at most N inputs
+      --concurrent-downloads <N>   Number of videos to download at once [default: 1]
       --sleep-interval <SECONDS>    Wait this many seconds between handled inputs
       --limit-rate <RATE>           Cap download speed (e.g. 500K, 2M)
       --cookies <FILE>              Load cookies from a Netscape-format cookie file
@@ -157,6 +159,15 @@ Stop after the first three successful downloads, and keep going past failures:
 ```sh
 rst-ytdlp --batch-file urls.txt --ignore-errors --max-downloads 3
 ```
+
+Download up to four videos at once from a batch file:
+
+```sh
+rst-ytdlp --batch-file urls.txt --concurrent-downloads 4
+```
+
+With `--concurrent-downloads`, the `--max-downloads` limit counts how many
+videos are started, like yt-dlp; a failed input still counts toward it.
 
 Fetch metadata, thumbnail, and subtitles without downloading the media streams:
 

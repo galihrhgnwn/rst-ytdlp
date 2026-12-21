@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -5,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser, ValueEnum};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 
 mod api;
 mod captions;
@@ -121,6 +123,10 @@ struct Cli {
     /// Wait this many seconds between handled inputs (rate limiting)
     #[arg(long, value_name = "SECONDS")]
     sleep_interval: Option<u64>,
+
+    /// Number of videos to download at the same time (default: 1)
+    #[arg(long, value_name = "N", default_value_t = 1)]
+    concurrent_downloads: usize,
 
     /// Cap the download speed at RATE bytes/second (K/M/G suffixes supported)
     #[arg(long, value_name = "RATE")]
@@ -311,58 +317,128 @@ async fn run_all_videos(
         cli.quiet,
         cli.max_downloads,
         cli.sleep_interval,
+        cli.concurrent_downloads,
         |input| run_video(cli, client, input, archive),
     )
     .await
 }
 
-/// Drive a per-input task, honoring `--ignore-errors`.
+/// Drive a per-input task, honoring `--ignore-errors`, `--max-downloads`,
+/// `--sleep-interval`, and `--concurrent-downloads`.
 ///
 /// This is kept separate from the download pipeline so its batching
 /// semantics can be tested without any network access. The input
 /// lifetime is carried through the callback so the returned future may
 /// borrow from the input it is given.
+///
+/// When `concurrent_downloads` is greater than one, up to that many
+/// inputs run at once and results are gathered as they finish. The cap
+/// in `--max-downloads` limits how many inputs are started; like
+/// yt-dlp, a failed input still counts toward that limit.
 async fn process_each<'a, F, Fut>(
     inputs: &'a [String],
     ignore_errors: bool,
     quiet: bool,
     max_downloads: Option<usize>,
     sleep_interval: Option<u64>,
-    mut task: F,
+    concurrent_downloads: usize,
+    task: F,
 ) -> Result<usize>
 where
     F: FnMut(&'a str) -> Fut,
     Fut: Future<Output = Result<()>>,
 {
+    let concurrent = concurrent_downloads.max(1);
+    let task = RefCell::new(task);
     let mut failed = 0usize;
-    let mut handled = 0usize;
-    for (i, input) in inputs.iter().enumerate() {
+    let mut started = 0usize;
+    let mut queue = inputs.iter().enumerate().peekable();
+    let mut in_flight = FuturesUnordered::new();
+    let mut capped = false;
+
+    // Fill the initial window. The cap is checked against started inputs
+    // so a large concurrency value cannot overshoot the limit.
+    while in_flight.len() < concurrent {
         if let Some(max) = max_downloads {
-            if handled >= max {
-                if !quiet {
-                    eprintln!("[rst-ytdlp] reached --max-downloads {}; stopping", max);
-                }
+            if started >= max {
+                capped = queue.peek().is_some();
                 break;
             }
         }
+        let Some((idx, input)) = queue.next() else {
+            break;
+        };
         if inputs.len() > 1 && !quiet {
-            eprintln!("[rst-ytdlp] [{}/{}]", i + 1, inputs.len());
+            eprintln!("[rst-ytdlp] [{}/{}]", idx + 1, inputs.len());
         }
-        match task(input).await {
-            Ok(()) => handled += 1,
+        started += 1;
+        in_flight.push(run_queued(&task, input));
+    }
+
+    while let Some((input, result)) = in_flight.next().await {
+        match result {
+            Ok(()) => {}
             Err(e) if ignore_errors => {
                 eprintln!("[rst-ytdlp] error for {}: {:#}", input, e);
                 failed += 1;
             }
             Err(e) => return Err(e),
         }
+
+        // Pace the next dispatch when a delay between inputs was requested.
         if let Some(secs) = sleep_interval {
-            if secs > 0 && i + 1 < inputs.len() {
+            if secs > 0 && queue.peek().is_some() {
                 tokio::time::sleep(Duration::from_secs(secs)).await;
             }
         }
+
+        // Keep the window full until the queue or the cap is exhausted.
+        while in_flight.len() < concurrent {
+            if let Some(max) = max_downloads {
+                if started >= max {
+                    capped = queue.peek().is_some();
+                    break;
+                }
+            }
+            let Some((idx, input)) = queue.next() else {
+                break;
+            };
+            if inputs.len() > 1 && !quiet {
+                eprintln!("[rst-ytdlp] [{}/{}]", idx + 1, inputs.len());
+            }
+            started += 1;
+            in_flight.push(run_queued(&task, input));
+        }
     }
+
+    if capped && !quiet {
+        if let Some(max) = max_downloads {
+            eprintln!("[rst-ytdlp] reached --max-downloads {}; stopping", max);
+        }
+    }
+
     Ok(failed)
+}
+
+/// Run one queued task and pair its result with the input it handled.
+///
+/// This exists as a plain function rather than a closure so every future
+/// pushed onto the unordered set has the same type; closures would give
+/// each call site a distinct type and fail to unify. The task lives in
+/// a RefCell so several in-flight futures can share it; the mutable
+/// borrow is released before the future is awaited, which keeps the
+/// tasks safe to poll concurrently.
+async fn run_queued<'a, F, Fut>(task: &RefCell<F>, input: &'a str) -> (&'a str, Result<()>)
+where
+    F: FnMut(&'a str) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let fut = {
+        let mut task = task.borrow_mut();
+        task(input)
+    };
+    let result = fut.await;
+    (input, result)
 }
 
 /// Run the full pipeline for one video URL or ID.
@@ -1032,6 +1108,66 @@ mod tests {
         assert!(cli.cookies.is_none());
     }
 
+    #[tokio::test]
+    async fn process_each_concurrent_handles_all_inputs() {
+        let inputs = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let mut seen = Vec::new();
+        let failed = process_each(&inputs, true, true, None, None, 3, |input| {
+            seen.push(input.to_string());
+            process_result(input)
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, 0);
+        assert_eq!(seen.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn process_each_concurrent_stops_at_cap() {
+        let inputs = vec!["one".to_string(), "two".to_string(), "three".to_string()];
+        let mut seen = Vec::new();
+        let failed = process_each(&inputs, true, true, Some(1), None, 2, |input| {
+            seen.push(input.to_string());
+            process_result(input)
+        })
+        .await
+        .unwrap();
+        assert_eq!(failed, 0);
+        assert_eq!(seen, vec!["one"]);
+    }
+
+    #[tokio::test]
+    async fn process_each_concurrent_runs_tasks_in_parallel() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let inputs: Vec<String> = (0..6).map(|i| format!("v{i}")).collect();
+        let failed = {
+            let active = active.clone();
+            let peak = peak.clone();
+            process_each(&inputs, false, true, None, None, 3, move |_| {
+                let active = active.clone();
+                let peak = peak.clone();
+                async move {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap()
+        };
+        assert_eq!(failed, 0);
+        assert!(
+            peak.load(Ordering::SeqCst) >= 2,
+            "expected concurrent execution, peak was {}",
+            peak.load(Ordering::SeqCst)
+        );
+    }
+
     async fn process_result(input: &str) -> Result<()> {
         if input == "bad" {
             Err(anyhow!("boom"))
@@ -1044,7 +1180,7 @@ mod tests {
     async fn process_each_reports_failures_and_continues() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "also-ok".to_string()];
         let mut seen = Vec::new();
-        let failed = process_each(&inputs, true, true, None, None, |input| {
+        let failed = process_each(&inputs, true, true, None, None, 1, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -1058,7 +1194,7 @@ mod tests {
     async fn process_each_aborts_on_first_error_by_default() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "never".to_string()];
         let mut seen = Vec::new();
-        let err = process_each(&inputs, false, true, None, None, |input| {
+        let err = process_each(&inputs, false, true, None, None, 1, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -1072,7 +1208,7 @@ mod tests {
     async fn process_each_honors_max_downloads() {
         let inputs = vec!["one".to_string(), "two".to_string(), "three".to_string()];
         let mut seen = Vec::new();
-        let failed = process_each(&inputs, true, true, Some(2), None, |input| {
+        let failed = process_each(&inputs, true, true, Some(2), None, 1, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
