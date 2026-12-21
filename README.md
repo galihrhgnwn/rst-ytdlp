@@ -18,6 +18,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--batch-file` downloads many videos from a list in one run
 - `--ignore-errors` continues with the remaining inputs when one fails
 - `--max-downloads <N>` stops after handling at most N inputs
+- `--sleep-interval <SECONDS>` waits between inputs to stay under rate limits
 - `--skip-download` fetches metadata and saves sidecars without downloading the media streams
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - `--write-thumbnail` saves the video thumbnail image next to the download
@@ -79,6 +80,7 @@ Options:
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --ignore-errors               Continue with remaining inputs when one fails
       --max-downloads <N>           Stop after handling at most N inputs
+      --sleep-interval <SECONDS>    Wait this many seconds between handled inputs
       --skip-download               Fetch metadata/sidecars without downloading the media streams
       --write-info-json             Write the raw player response to a .info.json file
       --print <TEMPLATE>            Print a template field after fetching info, then exit

@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{CommandFactory, Parser, ValueEnum};
@@ -115,6 +116,10 @@ struct Cli {
     /// Stop after handling at most N inputs (combined with playlists/batch)
     #[arg(long, value_name = "N")]
     max_downloads: Option<usize>,
+
+    /// Wait this many seconds between handled inputs (rate limiting)
+    #[arg(long, value_name = "SECONDS")]
+    sleep_interval: Option<u64>,
 
     /// Fetch metadata and sidecars without downloading the media streams
     #[arg(long)]
@@ -288,6 +293,7 @@ async fn run_all_videos(
         cli.ignore_errors,
         cli.quiet,
         cli.max_downloads,
+        cli.sleep_interval,
         |input| run_video(cli, client, input, archive),
     )
     .await
@@ -304,6 +310,7 @@ async fn process_each<'a, F, Fut>(
     ignore_errors: bool,
     quiet: bool,
     max_downloads: Option<usize>,
+    sleep_interval: Option<u64>,
     mut task: F,
 ) -> Result<usize>
 where
@@ -331,6 +338,11 @@ where
                 failed += 1;
             }
             Err(e) => return Err(e),
+        }
+        if let Some(secs) = sleep_interval {
+            if secs > 0 && i + 1 < inputs.len() {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+            }
         }
     }
     Ok(failed)
@@ -979,6 +991,14 @@ mod tests {
         assert_eq!(resolve_print_ext(&cli, &pr, &sample_details()), "mp4");
     }
 
+    #[test]
+    fn sleep_interval_flag_parses() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--sleep-interval", "5"]);
+        assert_eq!(cli.sleep_interval, Some(5));
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(cli.sleep_interval, None);
+    }
+
     async fn process_result(input: &str) -> Result<()> {
         if input == "bad" {
             Err(anyhow!("boom"))
@@ -991,7 +1011,7 @@ mod tests {
     async fn process_each_reports_failures_and_continues() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "also-ok".to_string()];
         let mut seen = Vec::new();
-        let failed = process_each(&inputs, true, true, None, |input| {
+        let failed = process_each(&inputs, true, true, None, None, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -1005,7 +1025,7 @@ mod tests {
     async fn process_each_aborts_on_first_error_by_default() {
         let inputs = vec!["ok".to_string(), "bad".to_string(), "never".to_string()];
         let mut seen = Vec::new();
-        let err = process_each(&inputs, false, true, None, |input| {
+        let err = process_each(&inputs, false, true, None, None, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
@@ -1019,7 +1039,7 @@ mod tests {
     async fn process_each_honors_max_downloads() {
         let inputs = vec!["one".to_string(), "two".to_string(), "three".to_string()];
         let mut seen = Vec::new();
-        let failed = process_each(&inputs, true, true, Some(2), |input| {
+        let failed = process_each(&inputs, true, true, Some(2), None, |input| {
             seen.push(input.to_string());
             process_result(input)
         })
