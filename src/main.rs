@@ -121,6 +121,10 @@ struct Cli {
     #[arg(long, value_name = "SECONDS")]
     sleep_interval: Option<u64>,
 
+    /// Cap the download speed at RATE bytes/second (K/M/G suffixes supported)
+    #[arg(long, value_name = "RATE")]
+    limit_rate: Option<String>,
+
     /// Fetch metadata and sidecars without downloading the media streams
     #[arg(long)]
     skip_download: bool,
@@ -148,6 +152,9 @@ enum Shell {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     dl::set_max_attempts(cli.retries as usize);
+    if let Some(rate) = &cli.limit_rate {
+        dl::set_rate_limit(dl::parse_rate_limit(rate)?);
+    }
     if cli.verbose {
         std::env::set_var("RUST_LOG", "info");
     }
@@ -997,6 +1004,14 @@ mod tests {
         assert_eq!(cli.sleep_interval, Some(5));
         let cli = Cli::parse_from(["rst-ytdlp"]);
         assert_eq!(cli.sleep_interval, None);
+    }
+
+    #[test]
+    fn limit_rate_flag_parses() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--limit-rate", "1M"]);
+        assert_eq!(cli.limit_rate.as_deref(), Some("1M"));
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(cli.limit_rate, None);
     }
 
     async fn process_result(input: &str) -> Result<()> {

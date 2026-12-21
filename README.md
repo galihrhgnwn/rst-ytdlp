@@ -19,6 +19,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--ignore-errors` continues with the remaining inputs when one fails
 - `--max-downloads <N>` stops after handling at most N inputs
 - `--sleep-interval <SECONDS>` waits between inputs to stay under rate limits
+- `--limit-rate <RATE>` throttles downloads to at most RATE bytes/second (K/M/G suffixes supported)
 - `--skip-download` fetches metadata and saves sidecars without downloading the media streams
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - `--write-thumbnail` saves the video thumbnail image next to the download
@@ -81,6 +82,7 @@ Options:
       --ignore-errors               Continue with remaining inputs when one fails
       --max-downloads <N>           Stop after handling at most N inputs
       --sleep-interval <SECONDS>    Wait this many seconds between handled inputs
+      --limit-rate <RATE>           Cap download speed (e.g. 500K, 2M)
       --skip-download               Fetch metadata/sidecars without downloading the media streams
       --write-info-json             Write the raw player response to a .info.json file
       --print <TEMPLATE>            Print a template field after fetching info, then exit
@@ -158,6 +160,12 @@ Fetch metadata, thumbnail, and subtitles without downloading the media streams:
 
 ```sh
 rst-ytdlp --skip-download --write-thumbnail --write-subs "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+Limit the download speed so background downloads do not saturate the connection:
+
+```sh
+rst-ytdlp --limit-rate 1M "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 Choose the output file name:
