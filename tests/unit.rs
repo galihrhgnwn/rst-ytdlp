@@ -437,15 +437,15 @@ fn output_template_expansion() {
         thumbnail: Default::default(),
     };
     assert_eq!(
-        expand_output_template("%(title)s.%(ext)s", &details, "mp4"),
+        expand_output_template("%(title)s.%(ext)s", &details, "mp4", true),
         "Me at the zoo.mp4"
     );
     assert_eq!(
-        expand_output_template("%(id)s-%(uploader)s", &details, "webm"),
+        expand_output_template("%(id)s-%(uploader)s", &details, "webm", true),
         "jNQXAC9IVRw-jawed"
     );
     assert_eq!(
-        expand_output_template("vid-%(nope)s", &details, "mp4"),
+        expand_output_template("vid-%(nope)s", &details, "mp4", true),
         "vid-%(nope)s"
     );
 }
@@ -461,7 +461,7 @@ fn output_template_sanitizes_substitutions() {
         thumbnail: Default::default(),
     };
     assert_eq!(
-        expand_output_template("%(title)s - %(uploader)s", &details, "mp4"),
+        expand_output_template("%(title)s - %(uploader)s", &details, "mp4", true),
         "Weird _ Title_ Part 1_ - a_b"
     );
 }

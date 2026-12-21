@@ -200,7 +200,9 @@ Use an output template to name files from video metadata:
 rst-ytdlp -o "%(title)s.%(ext)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
-Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and `%(ext)s`.
+Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, `%(duration)s`
+(seconds), `%(duration_string)s` (HH:MM:SS), `%(view_count)s`,
+`%(webpage_url)s`, and `%(ext)s`.
 When combining `--output` with `--batch-file`, use a template so every video
 gets its own filename, for example `%(id)s.%(ext)s`.
 
@@ -264,6 +266,10 @@ Templates accept the same fields as `--output`, for example:
 ```sh
 rst-ytdlp --print "%(uploader)s - %(title)s" "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+For scripting, `--print` returns the raw metadata values, not the filename
+sanitized text used by `--output`. For example, a video titled `a/b` prints
+as `a/b` with `--print`, while the `--output` template writes `a_b`.
 
 Generate shell completions for your shell:
 

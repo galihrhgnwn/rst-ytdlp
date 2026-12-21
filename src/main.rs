@@ -39,7 +39,8 @@ struct Cli {
     batch_file: Option<PathBuf>,
 
     /// Output file path or template (default: "<title>.<ext>" in the current directory).
-    /// Supports %(title)s, %(id)s, %(uploader)s, and %(ext)s placeholders.
+    /// Supports %(title)s, %(id)s, %(uploader)s, %(duration)s,
+    /// %(duration_string)s, %(view_count)s, %(webpage_url)s, and %(ext)s.
     #[arg(short, long)]
     output: Option<PathBuf>,
 
@@ -492,7 +493,10 @@ async fn run_video(
 
     if let Some(template) = &cli.print {
         let ext = resolve_print_ext(cli, &player, &details);
-        println!("{}", util::expand_output_template(template, &details, &ext));
+        println!(
+            "{}",
+            util::expand_output_template(template, &details, &ext, false)
+        );
         return Ok(());
     }
 
@@ -581,7 +585,7 @@ async fn run_video(
 fn output_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
     match &cli.output {
         Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
-            util::expand_output_template(&p.to_string_lossy(), details, ext),
+            util::expand_output_template(&p.to_string_lossy(), details, ext, true),
         ),
         Some(p) if p.extension().is_some() => p.clone(),
         Some(p) => p.with_extension(ext),
@@ -600,7 +604,7 @@ fn output_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
 fn thumbnail_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
     match &cli.output {
         Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
-            util::expand_output_template(&p.to_string_lossy(), details, "jpg"),
+            util::expand_output_template(&p.to_string_lossy(), details, "jpg", true),
         ),
         Some(p) => {
             let mut out = p.clone();
@@ -618,7 +622,7 @@ fn thumbnail_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
 fn subtitle_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
     match &cli.output {
         Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
-            util::expand_output_template(&p.to_string_lossy(), details, "vtt"),
+            util::expand_output_template(&p.to_string_lossy(), details, "vtt", true),
         ),
         Some(p) => {
             let mut out = p.clone();
@@ -636,7 +640,7 @@ fn subtitle_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
 fn info_json_output_path(cli: &Cli, details: &model::VideoDetails) -> PathBuf {
     match &cli.output {
         Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
-            util::expand_output_template(&p.to_string_lossy(), details, "info.json"),
+            util::expand_output_template(&p.to_string_lossy(), details, "info.json", true),
         ),
         Some(p) => {
             let mut out = p.clone();

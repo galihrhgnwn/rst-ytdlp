@@ -166,14 +166,47 @@ pub fn has_template_placeholder(template: &str) -> bool {
 
 /// Expand an output template against video details.
 ///
-/// Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`, and
-/// `%(ext)s`. Unknown placeholders are left untouched. Substituted title
-/// and uploader values are sanitized for filename safety.
-pub fn expand_output_template(template: &str, details: &VideoDetails, ext: &str) -> String {
+/// Supported fields are `%(title)s`, `%(id)s`, `%(uploader)s`,
+/// `%(duration)s` (seconds), `%(duration_string)s` (HH:MM:SS),
+/// `%(view_count)s`, `%(webpage_url)s`, and `%(ext)s`. Unknown
+/// placeholders are left untouched.
+///
+/// When `sanitize` is true, substituted values are scrubbed for
+/// filename safety, as required for `--output` paths. Pass false to
+/// insert raw values, which is what `--print` needs for scripting.
+pub fn expand_output_template(
+    template: &str,
+    details: &VideoDetails,
+    ext: &str,
+    sanitize: bool,
+) -> String {
+    let clean = |v: &str| {
+        if sanitize {
+            sanitize_filename(v)
+        } else {
+            v.to_string()
+        }
+    };
     let mut out = template.to_string();
-    out = out.replace("%(title)s", &sanitize_filename(&details.title));
-    out = out.replace("%(id)s", &sanitize_filename(&details.video_id));
-    out = out.replace("%(uploader)s", &sanitize_filename(&details.author));
+    out = out.replace("%(title)s", &clean(&details.title));
+    out = out.replace("%(id)s", &clean(&details.video_id));
+    out = out.replace("%(uploader)s", &clean(&details.author));
+    match details.length_seconds.parse::<u64>() {
+        Ok(secs) => {
+            out = out.replace("%(duration)s", &secs.to_string());
+            out = out.replace("%(duration_string)s", &format_duration(secs));
+        }
+        Err(_) => {
+            out = out.replace("%(duration)s", "");
+            out = out.replace("%(duration_string)s", "");
+        }
+    }
+    match details.view_count.as_deref() {
+        Some(v) => out = out.replace("%(view_count)s", &clean(v)),
+        None => out = out.replace("%(view_count)s", ""),
+    }
+    let webpage = format!("https://www.youtube.com/watch?v={}", details.video_id);
+    out = out.replace("%(webpage_url)s", &clean(&webpage));
     out = out.replace("%(ext)s", ext);
     out
 }
@@ -286,6 +319,7 @@ pub fn filter_by_index_ranges(ids: Vec<String>, ranges: &[(usize, usize)]) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model;
 
     #[test]
     fn parse_playlist_id_accepts_supported_ids() {
@@ -410,6 +444,81 @@ mod tests {
         assert_eq!(
             filter_by_index_ranges(ids, &ranges),
             vec!["b".to_string(), "c".to_string()]
+        );
+    }
+
+    fn sample_details() -> model::VideoDetails {
+        model::VideoDetails {
+            video_id: "jNQXAC9IVRw".to_string(),
+            title: "Me at the zoo".to_string(),
+            author: "jawed".to_string(),
+            length_seconds: "19".to_string(),
+            view_count: None,
+            thumbnail: Default::default(),
+        }
+    }
+
+    #[test]
+    fn expand_output_template_expands_all_supported_fields() {
+        let mut details = sample_details();
+        details.view_count = Some("1234567".to_string());
+        let out = expand_output_template(
+            "%(title)s|%(id)s|%(uploader)s|%(duration)s|%(duration_string)s|%(view_count)s|%(webpage_url)s|%(ext)s",
+            &details,
+            "mp4",
+            true,
+        );
+        assert_eq!(
+            out,
+            "Me at the zoo|jNQXAC9IVRw|jawed|19|0:19|1234567|https___www.youtube.com_watch_v=jNQXAC9IVRw|mp4"
+        );
+    }
+
+    #[test]
+    fn expand_output_template_sanitizes_for_filenames() {
+        let details = model::VideoDetails {
+            video_id: "jNQXAC9IVRw".to_string(),
+            title: "a/b:c*? quark".to_string(),
+            author: "some uploader".to_string(),
+            length_seconds: "65".to_string(),
+            view_count: None,
+            thumbnail: Default::default(),
+        };
+        assert_eq!(
+            expand_output_template("%(title)s", &details, "mp4", true),
+            "a_b_c__ quark"
+        );
+    }
+
+    #[test]
+    fn expand_output_template_raw_mode_preserves_values() {
+        let details = model::VideoDetails {
+            video_id: "jNQXAC9IVRw".to_string(),
+            title: "a/b:c*? quark".to_string(),
+            author: "some uploader".to_string(),
+            length_seconds: "65".to_string(),
+            view_count: None,
+            thumbnail: Default::default(),
+        };
+        assert_eq!(
+            expand_output_template("%(title)s %(duration_string)s", &details, "mp4", false),
+            "a/b:c*? quark 1:05"
+        );
+    }
+
+    #[test]
+    fn expand_output_template_leaves_unknown_placeholders() {
+        assert_eq!(
+            expand_output_template("%(foo)s %(title)s", &sample_details(), "mp4", true),
+            "%(foo)s Me at the zoo"
+        );
+    }
+
+    #[test]
+    fn expand_output_template_handles_missing_view_count() {
+        assert_eq!(
+            expand_output_template("%(view_count)s-x", &sample_details(), "mp4", true),
+            "-x"
         );
     }
 }
