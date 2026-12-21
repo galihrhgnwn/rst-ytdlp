@@ -137,6 +137,17 @@ struct Cli {
     #[arg(long, value_name = "FILE")]
     cookies: Option<PathBuf>,
 
+    /// Skip videos whose estimated download size exceeds this size.
+    /// Accepts K/M/G suffixes (for example 500M). The size is the
+    /// combined size of the files a download would produce.
+    #[arg(long, value_name = "SIZE")]
+    max_filesize: Option<String>,
+
+    /// Skip videos whose estimated download size falls below this size.
+    /// Accepts K/M/G suffixes (for example 100M).
+    #[arg(long, value_name = "SIZE")]
+    min_filesize: Option<String>,
+
     /// Fetch metadata and sidecars without downloading the media streams
     #[arg(long)]
     skip_download: bool,
@@ -442,6 +453,24 @@ where
     (input, result)
 }
 
+/// True when an estimated download size falls outside the requested
+/// --min/--max-filesize range. Without either flag this always returns
+/// false. A malformed size value surfaces as an error so a typo fails
+/// loudly instead of behaving like an unlimited range.
+fn filesize_out_of_range(cli: &Cli, bytes: u64) -> Result<bool> {
+    if let Some(max) = &cli.max_filesize {
+        if bytes > util::parse_size(max)? {
+            return Ok(true);
+        }
+    }
+    if let Some(min) = &cli.min_filesize {
+        if bytes < util::parse_size(min)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Run the full pipeline for one video URL or ID.
 async fn run_video(
     cli: &Cli,
@@ -487,6 +516,15 @@ async fn run_video(
             &details,
             |ext| output_path(cli, &details, ext),
         )?;
+        if let Some(bytes) = plan.estimated_bytes() {
+            if filesize_out_of_range(cli, bytes)? {
+                println!(
+                    "[rst-ytdlp] skipping: estimated download size {} is outside the requested --min/--max-filesize range",
+                    util::format_bytes(bytes)
+                );
+                return Ok(());
+            }
+        }
         plan.print();
         return Ok(());
     }
@@ -554,6 +592,32 @@ async fn run_video(
 
     let mut produced: Vec<PathBuf> = Vec::new();
     if !cli.skip_download {
+        // Honor --min/--max-filesize before writing any file. The estimate
+        // mirrors the stream selection a real download would make; videos
+        // without a reported size are never filtered out.
+        if cli.min_filesize.is_some() || cli.max_filesize.is_some() {
+            let plan = plan::build_plan(
+                cli.extract_audio,
+                &cli.audio_format,
+                cli.no_merge,
+                cli.format,
+                &player,
+                &details,
+                |ext| PathBuf::from(format!("out.{ext}")),
+            )?;
+            if let Some(bytes) = plan.estimated_bytes() {
+                if filesize_out_of_range(cli, bytes)? {
+                    if !cli.quiet {
+                        eprintln!(
+                            "[rst-ytdlp] skipping {}: estimated download size {} is outside the requested --min/--max-filesize range",
+                            video_id,
+                            util::format_bytes(bytes)
+                        );
+                    }
+                    return Ok(());
+                }
+            }
+        }
         produced = run_download(cli, client, &player, &details, &video_id).await?;
     }
 
@@ -1094,6 +1158,68 @@ mod tests {
         assert_eq!(cli.sleep_interval, Some(5));
         let cli = Cli::parse_from(["rst-ytdlp"]);
         assert_eq!(cli.sleep_interval, None);
+    }
+
+    #[test]
+    fn filesize_flags_parse() {
+        let cli = Cli::parse_from([
+            "rst-ytdlp",
+            "--min-filesize",
+            "100M",
+            "--max-filesize",
+            "2G",
+            "jNQXAC9IVRw",
+        ]);
+        assert_eq!(cli.min_filesize.as_deref(), Some("100M"));
+        assert_eq!(cli.max_filesize.as_deref(), Some("2G"));
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert!(cli.min_filesize.is_none());
+        assert!(cli.max_filesize.is_none());
+    }
+
+    #[test]
+    fn filesize_filter_skips_outside_range() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--max-filesize", "200M", "jNQXAC9IVRw"]);
+        assert!(filesize_out_of_range(&cli, 300 * 1024 * 1024).unwrap());
+        assert!(!filesize_out_of_range(&cli, 100 * 1024 * 1024).unwrap());
+        let cli = Cli::parse_from(["rst-ytdlp", "--min-filesize", "100M", "jNQXAC9IVRw"]);
+        assert!(filesize_out_of_range(&cli, 50 * 1024 * 1024).unwrap());
+        assert!(!filesize_out_of_range(&cli, 150 * 1024 * 1024).unwrap());
+    }
+
+    #[test]
+    fn filesize_filter_allows_within_range() {
+        let cli = Cli::parse_from([
+            "rst-ytdlp",
+            "--min-filesize",
+            "100M",
+            "--max-filesize",
+            "200M",
+            "jNQXAC9IVRw",
+        ]);
+        assert!(!filesize_out_of_range(&cli, 128 * 1024 * 1024).unwrap());
+    }
+
+    #[test]
+    fn filesize_filter_keeps_boundary_sizes() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--max-filesize", "200M", "jNQXAC9IVRw"]);
+        assert!(!filesize_out_of_range(&cli, 200 * 1024 * 1024).unwrap());
+        assert!(filesize_out_of_range(&cli, 200 * 1024 * 1024 + 1).unwrap());
+        let cli = Cli::parse_from(["rst-ytdlp", "--min-filesize", "100M", "jNQXAC9IVRw"]);
+        assert!(!filesize_out_of_range(&cli, 100 * 1024 * 1024).unwrap());
+        assert!(filesize_out_of_range(&cli, 100 * 1024 * 1024 - 1).unwrap());
+    }
+
+    #[test]
+    fn filesize_filter_without_flags_allows_any_size() {
+        let cli = Cli::parse_from(["rst-ytdlp", "jNQXAC9IVRw"]);
+        assert!(!filesize_out_of_range(&cli, u64::MAX).unwrap());
+    }
+
+    #[test]
+    fn filesize_filter_rejects_malformed_values() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--max-filesize", "abc", "jNQXAC9IVRw"]);
+        assert!(filesize_out_of_range(&cli, 123).is_err());
     }
 
     #[test]

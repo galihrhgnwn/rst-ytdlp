@@ -21,6 +21,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--concurrent-downloads <N>` downloads up to N videos at the same time (default: 1)
 - `--sleep-interval <SECONDS>` waits between inputs to stay under rate limits
 - `--limit-rate <RATE>` throttles downloads to at most RATE bytes/second (K/M/G suffixes supported)
+- `--min-filesize` / `--max-filesize` skip videos whose estimated download size lies outside a range
 - `--cookies FILE` loads a Netscape-format cookie file for logged-in or region-gated downloads
 - `--skip-download` fetches metadata and saves sidecars without downloading the media streams
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
@@ -180,6 +181,16 @@ Limit the download speed so background downloads do not saturate the connection:
 ```sh
 rst-ytdlp --limit-rate 1M "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+Skip videos whose final download would be larger than 200 MB:
+
+```sh
+rst-ytdlp --max-filesize 200M "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+The size is estimated from the selected streams' advertised content lengths
+before anything is written to disk; videos without a reported size are never
+filtered out.
 
 Download a video that needs a logged-in cookie. Export your browser cookies in
 Netscape format (most cookie-export extensions support this) and pass the file:

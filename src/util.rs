@@ -105,6 +105,34 @@ pub fn format_duration(secs: u64) -> String {
     }
 }
 
+/// Parse a human-readable size such as "500K", "2M", or "1048576".
+///
+/// A bare number is taken as bytes; the K, M, and G suffixes multiply by
+/// 1024, 1024^2, and 1024^3 respectively. Empty, zero, or malformed values
+/// are rejected so a typo fails loudly at startup.
+pub fn parse_size(input: &str) -> Result<u64> {
+    let input = input.trim();
+    if input.is_empty() {
+        bail!("size must not be empty");
+    }
+    let (num, mult) = match input.as_bytes()[input.len() - 1] {
+        b'k' | b'K' => (&input[..input.len() - 1], 1u64 << 10),
+        b'm' | b'M' => (&input[..input.len() - 1], 1u64 << 20),
+        b'g' | b'G' => (&input[..input.len() - 1], 1u64 << 30),
+        _ => (input, 1u64),
+    };
+    if num.is_empty() {
+        bail!("size suffix must follow a number");
+    }
+    let base: u64 = num
+        .parse()
+        .map_err(|_| anyhow!("invalid size: {input:?}"))?;
+    if base == 0 {
+        bail!("size must be greater than zero");
+    }
+    Ok(base.saturating_mul(mult))
+}
+
 /// Read a batch file into a list of video URLs or IDs.
 ///
 /// Blank lines and lines starting with '#' are ignored. Each line is

@@ -118,6 +118,22 @@ pub fn build_plan(
 }
 
 impl DownloadPlan {
+    /// The combined size in bytes that the download would write to disk,
+    /// based on the selected streams' advertised content lengths.
+    ///
+    /// Returns None when any involved stream omits its size. Callers
+    /// treat an unknown estimate as "don't filter", so videos without
+    /// a reported size pass through both bounds.
+    pub fn estimated_bytes(&self) -> Option<u64> {
+        let bytes = |f: &Format| f.content_length.as_deref()?.parse::<u64>().ok();
+        match &self.kind {
+            PlanKind::AudioOnly { audio, .. } => bytes(audio),
+            PlanKind::Separate { video, audio, .. } => Some(bytes(video)? + bytes(audio)?),
+            PlanKind::Merged { video, audio, .. } => Some(bytes(video)? + bytes(audio)?),
+            PlanKind::Progressive { stream, .. } => bytes(stream),
+        }
+    }
+
     /// Render the plan to stdout.
     pub fn print(&self) {
         println!("[rst-ytdlp] simulating download, no files will be written");
@@ -185,4 +201,114 @@ fn print_stream(label: &str, f: &Format) {
         size,
         f.mime_type.as_deref().unwrap_or("unknown")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model;
+
+    fn sample_details() -> model::VideoDetails {
+        model::VideoDetails {
+            video_id: "jNQXAC9IVRw".to_string(),
+            title: "Me at the zoo".to_string(),
+            author: "jawed".to_string(),
+            length_seconds: "19".to_string(),
+            view_count: None,
+            thumbnail: Default::default(),
+        }
+    }
+
+    fn video_format(mime: &str, height: u32) -> model::Format {
+        model::Format {
+            itag: Some(133),
+            mime_type: Some(mime.to_string()),
+            url: Some("https://example.com/v".to_string()),
+            content_length: Some("1000".to_string()),
+            width: Some(640),
+            height: Some(height),
+            fps: Some(30),
+            quality_label: None,
+            bitrate: Some(500_000),
+            audio_channels: None,
+            audio_sample_rate: None,
+            approx_duration_ms: None,
+        }
+    }
+
+    fn audio_format() -> model::Format {
+        model::Format {
+            itag: Some(251),
+            mime_type: Some("audio/webm; codecs=\"opus\"".to_string()),
+            url: Some("https://example.com/a".to_string()),
+            content_length: Some("500".to_string()),
+            width: None,
+            height: None,
+            fps: None,
+            quality_label: None,
+            bitrate: Some(128_000),
+            audio_channels: Some(2),
+            audio_sample_rate: Some("48000".to_string()),
+            approx_duration_ms: None,
+        }
+    }
+
+    fn combined_format() -> model::Format {
+        model::Format {
+            itag: Some(18),
+            mime_type: Some("video/mp4; codecs=\"avc1.4d401f,mp4a.40.2\"".to_string()),
+            url: Some("https://example.com/p".to_string()),
+            content_length: Some("4000".to_string()),
+            width: Some(640),
+            height: Some(360),
+            fps: Some(30),
+            quality_label: None,
+            bitrate: Some(700_000),
+            audio_channels: None,
+            audio_sample_rate: None,
+            approx_duration_ms: None,
+        }
+    }
+
+    fn out(ext: &str) -> PathBuf {
+        PathBuf::from(format!("out.{ext}"))
+    }
+
+    #[test]
+    fn estimated_bytes_sums_merged_streams() {
+        let mut pr = model::PlayerResponse::default();
+        pr.streaming_data
+            .adaptive_formats
+            .push(video_format("video/mp4; codecs=\"avc1.640028\"", 720));
+        pr.streaming_data.adaptive_formats.push(audio_format());
+        let plan = build_plan(false, "mp3", false, None, &pr, &sample_details(), out).unwrap();
+        assert_eq!(plan.estimated_bytes(), Some(1500));
+    }
+
+    #[test]
+    fn estimated_bytes_counts_audio_only() {
+        let mut pr = model::PlayerResponse::default();
+        pr.streaming_data.adaptive_formats.push(audio_format());
+        let plan = build_plan(true, "mp3", false, None, &pr, &sample_details(), out).unwrap();
+        assert_eq!(plan.estimated_bytes(), Some(500));
+    }
+
+    #[test]
+    fn estimated_bytes_is_none_when_a_stream_size_is_missing() {
+        let mut pr = model::PlayerResponse::default();
+        let mut v = video_format("video/mp4; codecs=\"avc1.640028\"", 720);
+        v.content_length = None;
+        pr.streaming_data.adaptive_formats.push(v);
+        pr.streaming_data.adaptive_formats.push(audio_format());
+        let plan = build_plan(false, "mp3", false, None, &pr, &sample_details(), out).unwrap();
+        assert_eq!(plan.estimated_bytes(), None);
+    }
+
+    #[test]
+    fn estimated_bytes_uses_progressive_stream() {
+        let mut pr = model::PlayerResponse::default();
+        pr.streaming_data.formats.push(combined_format());
+        let plan = build_plan(false, "mp3", true, None, &pr, &sample_details(), out).unwrap();
+        assert_eq!(plan.estimated_bytes(), Some(4000));
+    }
 }
