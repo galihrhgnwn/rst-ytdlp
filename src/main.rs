@@ -116,6 +116,10 @@ struct Cli {
     #[arg(long, value_name = "N")]
     max_downloads: Option<usize>,
 
+    /// Fetch metadata and sidecars without downloading the media streams
+    #[arg(long)]
+    skip_download: bool,
+
     /// Save the video metadata as a .info.json file next to the download
     #[arg(long)]
     write_info_json: bool,
@@ -228,6 +232,11 @@ fn archived(archive: Option<&HashSet<String>>, video_id: &str) -> bool {
         Some(set) => set.contains(video_id),
         None => false,
     }
+}
+
+/// True when a completed download should be recorded in the archive file.
+fn record_archive(cli: &Cli) -> bool {
+    !cli.skip_download
 }
 
 /// Expand any playlist inputs into the video ids they contain.
@@ -434,7 +443,10 @@ async fn run_video(
         }
     }
 
-    let produced = run_download(cli, client, &player, &details, &video_id).await?;
+    let mut produced: Vec<PathBuf> = Vec::new();
+    if !cli.skip_download {
+        produced = run_download(cli, client, &player, &details, &video_id).await?;
+    }
 
     if cli.write_info_json {
         let meta = info_json_output_path(cli, &details);
@@ -445,8 +457,10 @@ async fn run_video(
         }
     }
 
-    if let Some(path) = &cli.download_archive {
-        util::append_to_archive(path, &video_id)?;
+    if record_archive(cli) {
+        if let Some(path) = &cli.download_archive {
+            util::append_to_archive(path, &video_id)?;
+        }
     }
 
     if !cli.quiet {
@@ -725,6 +739,16 @@ mod tests {
         assert!(archived(Some(&set), "jNQXAC9IVRw"));
         assert!(!archived(Some(&set), "otherID0000000"));
         assert!(!archived(None, "jNQXAC9IVRw"));
+    }
+
+    #[test]
+    fn skip_download_flag_parses_and_suppresses_archive() {
+        let cli = Cli::parse_from(["rst-ytdlp", "--skip-download"]);
+        assert!(cli.skip_download);
+        assert!(!record_archive(&cli));
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert!(!cli.skip_download);
+        assert!(record_archive(&cli));
     }
 
     fn sample_details() -> model::VideoDetails {

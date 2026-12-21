@@ -18,6 +18,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--batch-file` downloads many videos from a list in one run
 - `--ignore-errors` continues with the remaining inputs when one fails
 - `--max-downloads <N>` stops after handling at most N inputs
+- `--skip-download` fetches metadata and saves sidecars without downloading the media streams
 - `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
 - `--write-thumbnail` saves the video thumbnail image next to the download
 - `--write-subs` saves the video's caption track as a WebVTT file next to the download
@@ -78,6 +79,7 @@ Options:
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --ignore-errors               Continue with remaining inputs when one fails
       --max-downloads <N>           Stop after handling at most N inputs
+      --skip-download               Fetch metadata/sidecars without downloading the media streams
       --write-info-json             Write the raw player response to a .info.json file
       --print <TEMPLATE>            Print a template field after fetching info, then exit
   -q, --quiet                      Do not render a progress bar
@@ -148,6 +150,12 @@ Stop after the first three successful downloads, and keep going past failures:
 
 ```sh
 rst-ytdlp --batch-file urls.txt --ignore-errors --max-downloads 3
+```
+
+Fetch metadata, thumbnail, and subtitles without downloading the media streams:
+
+```sh
+rst-ytdlp --skip-download --write-thumbnail --write-subs "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
 
 Choose the output file name:
