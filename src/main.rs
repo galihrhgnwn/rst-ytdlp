@@ -17,6 +17,7 @@ mod merge;
 mod model;
 mod plan;
 mod playlist;
+mod search;
 mod sig;
 mod util;
 
@@ -168,6 +169,14 @@ struct Cli {
     /// Print a template field such as %(title)s after fetching info, then exit
     #[arg(long, value_name = "TEMPLATE")]
     print: Option<String>,
+
+    /// Search YouTube and print the top matching videos without downloading
+    #[arg(long, value_name = "QUERY")]
+    search: Option<String>,
+
+    /// Maximum number of search results to print with --search
+    #[arg(long, value_name = "N", default_value_t = 10)]
+    search_limit: usize,
 }
 
 /// Shell for which to generate completion scripts.
@@ -247,9 +256,18 @@ async fn main() -> Result<()> {
         }
     }
 
-    let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
     let client = api::http_client(cli.proxy.as_deref(), cookie_jar)
         .context("failed to build HTTP client")?;
+
+    // Search mode does not require a video input; it prints matching
+    // videos and exits before any download planning starts.
+    if let Some(query) = &cli.search {
+        let results = search::search(&client, query, cli.search_limit).await?;
+        print!("{}", render_search_results(&results));
+        return Ok(());
+    }
+
+    let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
     let archive = match &cli.download_archive {
         Some(path) => Some(util::load_archive(path)?),
         None => None,
@@ -906,6 +924,24 @@ async fn run_download(
     Err(anyhow!("no suitable streams were found for this video"))
 }
 
+/// Render search results as numbered lines ready for printing.
+///
+/// Each line includes the rank, title, channel, duration, and a watch URL.
+fn render_search_results(results: &[search::SearchResult]) -> String {
+    let mut out = String::new();
+    for (i, r) in results.iter().enumerate() {
+        let number = i + 1;
+        let duration = util::format_duration(r.duration_seconds);
+        out.push_str(&format!(
+            "{number}. {title} - {author} [{duration}] https://www.youtube.com/watch?v={video_id}\n",
+            title = r.title,
+            author = r.author,
+            video_id = r.video_id,
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1423,5 +1459,37 @@ mod tests {
         .unwrap();
         assert_eq!(failed, 0);
         assert_eq!(seen, vec!["one", "two"]);
+    }
+
+    #[test]
+    fn search_output_lists_matches_with_durations() {
+        let results = vec![
+            search::SearchResult {
+                video_id: "dQw4w9WgXcQ".to_string(),
+                title: "Never Gonna Give You Up".to_string(),
+                duration_seconds: 213,
+                author: "Rick Astley".to_string(),
+                thumbnail: None,
+            },
+            search::SearchResult {
+                video_id: "jNQXAC9IVRw".to_string(),
+                title: "Me at the zoo".to_string(),
+                duration_seconds: 19,
+                author: "jawed".to_string(),
+                thumbnail: None,
+            },
+        ];
+        let rendered = render_search_results(&results);
+        assert!(rendered.contains("1. Never Gonna Give You Up - Rick Astley [3:33]"));
+        assert!(rendered.contains("2. Me at the zoo - jawed [0:19]"));
+        assert!(rendered.contains("dQw4w9WgXcQ"));
+        assert!(rendered.contains("jNQXAC9IVRw"));
+    }
+
+    #[test]
+    fn duration_formatting_covers_hours_and_seconds() {
+        assert_eq!(util::format_duration(0), "0:00");
+        assert_eq!(util::format_duration(65), "1:05");
+        assert_eq!(util::format_duration(3723), "1:02:03");
     }
 }

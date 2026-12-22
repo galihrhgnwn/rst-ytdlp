@@ -39,6 +39,8 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - Playlist support: pass a playlist URL or id (PL..., UU..., OLAK5uy_...) to download every video in it
 - `--playlist-items` selects a subset of a playlist by position (e.g. `1-3,5,8-`)
 - `--playlist-start` / `--playlist-end` bound a playlist by position (e.g. `--playlist-start 2 --playlist-end 5`)
+- `--search <QUERY>` searches YouTube and prints the top matching videos without downloading
+- `--search-limit <N>` limits how many search results are printed (default: 10)
 - YouTube-only by design: one site, done well
 
 ## Requirements

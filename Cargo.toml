@@ -1,6 +1,6 @@
 [package]
 name = "rst-ytdlp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A fast YouTube downloader written in Rust. YouTube-only CLI, inspired by yt-dlp."
 authors = ["Magalih Irham Gunawan <mirhamgunawan@gmail.com>"]

@@ -9,5 +9,7 @@ pub mod fmt;
 pub mod merge;
 pub mod model;
 pub mod plan;
+pub mod playlist;
+pub mod search;
 pub mod sig;
 pub mod util;
