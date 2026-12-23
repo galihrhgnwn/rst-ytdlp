@@ -6,6 +6,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 
 ## Features
 
+- Accepts one or more video URLs or IDs on the command line in a single invocation
 - Fetches video information through YouTube's InnerTube API (Android client)
 - Returns direct stream URLs, no JavaScript deciphering required for the supported clients
 - List every available format for a video
@@ -65,10 +66,10 @@ install -m755 target/release/rst-ytdlp ~/.local/bin/
 ## Usage
 
 ```
-Usage: rst-ytdlp [OPTIONS] [URL]
+Usage: rst-ytdlp [OPTIONS] [URLS]...
 
 Arguments:
-  [URL]  Video URL or ID (omit when using --batch-file)
+  [URLS]...  One or more video URLs or IDs (omit when using --batch-file)
 
 Options:
   -o, --output <OUTPUT>            Output file path or template (default: "<title>.<ext>" in the current directory)
@@ -109,6 +110,15 @@ Download the best quality:
 ```sh
 rst-ytdlp "https://www.youtube.com/watch?v=jNQXAC9IVRw"
 ```
+
+Download several videos in one run:
+
+```sh
+rst-ytdlp "https://www.youtube.com/watch?v=jNQXAC9IVRw" "https://youtu.be/dQw4w9WgXcQ"
+```
+
+All per-input options apply to every URL, and `--ignore-errors` keeps the run
+going past a failure. For larger lists, `--batch-file` is more convenient.
 
 List all available formats:
 

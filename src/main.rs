@@ -29,10 +29,9 @@ mod util;
     long_about = "rst-ytdlp is a YouTube-only downloader written in Rust.\nIt fetches video info through YouTube's InnerTube API and downloads the\nbest available streams, optionally merging them with ffmpeg."
 )]
 struct Cli {
-    /// Video URL, video ID, playlist URL, or playlist ID. Playlists are
-    /// expanded to their videos automatically. Leave out when using
-    /// --batch-file.
-    url: Option<String>,
+    /// One or more video URLs or IDs. Playlists are expanded to their
+    /// videos automatically. Leave out when using --batch-file.
+    urls: Vec<String>,
 
     /// Read video URLs or IDs from a file, one per line. Blank lines
     /// and lines starting with '#' are ignored.
@@ -271,7 +270,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    let inputs = resolve_inputs(cli.url.as_deref(), cli.batch_file.as_deref())?;
+    let inputs = resolve_inputs(&cli.urls, cli.batch_file.as_deref())?;
     let archive = match &cli.download_archive {
         Some(path) => Some(util::load_archive(path)?),
         None => None,
@@ -293,12 +292,12 @@ async fn main() -> Result<()> {
 }
 
 /// Resolve the list of video inputs to process.
-fn resolve_inputs(url: Option<&str>, batch_file: Option<&Path>) -> Result<Vec<String>> {
-    match (url, batch_file) {
-        (Some(_), Some(_)) => bail!("give either a video URL or --batch-file, not both"),
-        (None, None) => bail!("a video URL or --batch-file is required"),
-        (Some(u), None) => Ok(vec![u.to_string()]),
-        (None, Some(path)) => util::read_batch_file(path),
+fn resolve_inputs(urls: &[String], batch_file: Option<&Path>) -> Result<Vec<String>> {
+    match (urls.is_empty(), batch_file) {
+        (false, Some(_)) => bail!("give either video URLs or --batch-file, not both"),
+        (true, None) => bail!("a video URL or --batch-file is required"),
+        (false, None) => Ok(urls.to_vec()),
+        (true, Some(path)) => util::read_batch_file(path),
     }
 }
 
@@ -971,19 +970,37 @@ mod tests {
     #[test]
     fn resolve_inputs_prefers_single_url() {
         assert_eq!(
-            resolve_inputs(Some("https://youtu.be/jNQXAC9IVRw"), None).unwrap(),
+            resolve_inputs(&["https://youtu.be/jNQXAC9IVRw".to_string()], None).unwrap(),
             vec!["https://youtu.be/jNQXAC9IVRw".to_string()]
         );
     }
 
     #[test]
+    fn resolve_inputs_accepts_multiple_urls() {
+        assert_eq!(
+            resolve_inputs(
+                &[
+                    "https://youtu.be/jNQXAC9IVRw".to_string(),
+                    "dQw4w9WgXcQ".to_string(),
+                ],
+                None
+            )
+            .unwrap(),
+            vec![
+                "https://youtu.be/jNQXAC9IVRw".to_string(),
+                "dQw4w9WgXcQ".to_string(),
+            ]
+        );
+    }
+
+    #[test]
     fn resolve_inputs_rejects_both_sources() {
-        assert!(resolve_inputs(Some("jNQXAC9IVRw"), Some(Path::new("f.txt"))).is_err());
+        assert!(resolve_inputs(&["jNQXAC9IVRw".to_string()], Some(Path::new("f.txt"))).is_err());
     }
 
     #[test]
     fn resolve_inputs_requires_a_source() {
-        assert!(resolve_inputs(None, None).is_err());
+        assert!(resolve_inputs(&[], None).is_err());
     }
 
     #[test]
@@ -996,7 +1013,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            resolve_inputs(None, Some(&path)).unwrap(),
+            resolve_inputs(&[], Some(&path)).unwrap(),
             vec![
                 "https://youtu.be/jNQXAC9IVRw".to_string(),
                 "jNQXAC9IVRw".to_string()
