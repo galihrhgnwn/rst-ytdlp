@@ -101,6 +101,10 @@ struct Cli {
     #[arg(long, value_name = "LANG", default_value = "en")]
     sub_lang: String,
 
+    /// List the available caption tracks for the video and exit
+    #[arg(long)]
+    list_subs: bool,
+
     /// Skip videos already recorded in the given archive file
     #[arg(long, value_name = "FILE")]
     download_archive: Option<PathBuf>,
@@ -648,6 +652,23 @@ async fn run_video(
             }
             None => {}
         }
+    }
+
+    if cli.list_subs {
+        let tracks = captions::list_caption_tracks(&player);
+        if tracks.is_empty() {
+            eprintln!("[rst-ytdlp] no caption tracks available");
+        } else {
+            println!("Available caption tracks:");
+            for (lang, name) in tracks {
+                if name.is_empty() {
+                    println!("  {lang}");
+                } else {
+                    println!("  {lang}  {name}");
+                }
+            }
+        }
+        return Ok(());
     }
 
     let mut produced: Vec<PathBuf> = Vec::new();

@@ -28,6 +28,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--write-thumbnail` saves the video thumbnail image next to the download
 - `--write-subs` saves the video's caption track as a WebVTT file next to the download
 - `--sub-lang <LANG>` selects the caption language to save (default: en; falls back to the first track)
+- `--list-subs` lists the available caption tracks for the video and exits
 - `--download-archive FILE` skips videos already recorded as downloaded in FILE
 - `--write-info-json` saves the raw InnerTube player response as a `.info.json` file next to the download
 - `--print` prints a metadata template such as `%(title)s` and exits without downloading
@@ -83,6 +84,7 @@ Options:
       --proxy <URL>                Route HTTP traffic through a proxy (e.g. http://proxy:8080)
       --write-subs                  Save the video's caption track as WebVTT
       --sub-lang <LANG>             Caption language code [default: en]
+      --list-subs                   List the available caption tracks and exit
       --download-archive <FILE>     Skip videos already recorded in FILE
       --retries <RETRIES>           Number of attempts per request [default: 3]
       --ignore-errors               Continue with remaining inputs when one fails

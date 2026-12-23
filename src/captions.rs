@@ -23,6 +23,31 @@ pub fn pick_caption_track<'a>(pr: &'a PlayerResponse, preferred: &str) -> Option
         .or_else(|| tracks.first())
 }
 
+/// Return the available caption tracks as (language code, track name)
+/// pairs, ready for display. The track name is best-effort; tracks
+/// without a parseable name yield an empty string.
+pub fn list_caption_tracks(pr: &PlayerResponse) -> Vec<(String, String)> {
+    pr.captions
+        .player_captions_tracklist_renderer
+        .caption_tracks
+        .iter()
+        .map(|t| {
+            let lang = t
+                .language_code
+                .clone()
+                .unwrap_or_else(|| "unknown".to_string());
+            let name = t
+                .name
+                .as_ref()
+                .and_then(|v| v.get("simpleText"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_string();
+            (lang, name)
+        })
+        .collect()
+}
+
 /// Convert a YouTube timedtext XML document into WebVTT.
 ///
 /// Segment timing may arrive either as millisecond attributes `t`/`d` or
@@ -246,6 +271,40 @@ mod tests {
         )
         .unwrap();
         assert!(pick_caption_track(&pr, "en").is_none());
+    }
+
+    #[test]
+    fn list_caption_tracks_returns_language_and_name() {
+        let pr: PlayerResponse = serde_json::from_str(
+            r#"{
+              "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
+                {"baseUrl": "https://x/cc?id=1", "languageCode": "id", "name": {"simpleText": "Indonesian"}},
+                {"baseUrl": "https://x/cc?id=2", "languageCode": "en"}
+              ]}},
+              "playabilityStatus": {"status": "OK"},
+              "streamingData": {},
+              "videoDetails": {"videoId":"jNQXAC9IVRw","title":"t","author":"a","lengthSeconds":"19"}
+            }"#,
+        )
+        .unwrap();
+        let tracks = list_caption_tracks(&pr);
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0], ("id".to_string(), "Indonesian".to_string()));
+        assert_eq!(tracks[1], ("en".to_string(), String::new()));
+    }
+
+    #[test]
+    fn list_caption_tracks_is_empty_without_tracks() {
+        let pr: PlayerResponse = serde_json::from_str(
+            r#"{
+              "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": []}},
+              "playabilityStatus": {"status": "OK"},
+              "streamingData": {},
+              "videoDetails": {"videoId":"jNQXAC9IVRw","title":"t","author":"a","lengthSeconds":"19"}
+            }"#,
+        )
+        .unwrap();
+        assert!(list_caption_tracks(&pr).is_empty());
     }
 
     #[test]
