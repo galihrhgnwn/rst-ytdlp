@@ -327,6 +327,32 @@ rst-ytdlp --proxy http://127.0.0.1:8080 "https://www.youtube.com/watch?v=jNQXAC9
 4. **Download.** The selected stream(s) are streamed to disk with a progress bar.
 5. **Merge / convert.** If a video and an audio track were downloaded separately, ffmpeg copies them into a single MP4. For audio-only mode, ffmpeg transcodes to the requested container.
 
+### Pipeline overview
+
+```mermaid
+flowchart TD
+    A[CLI arguments] --> B{Input source}
+    B -->|URL or ID| C[resolve_inputs]
+    B -->|--batch-file| C
+    C --> D[expand_playlists]
+    D --> E[apply_playlist_items]
+    E --> F[process_each]
+    F --> G[run_video]
+    G --> H[api::fetch_player_response]
+    H --> I{Mode}
+    I -->|--simulate / --print / --dump-json / --list-formats / --list-subs| J[Print and exit]
+    I -->|--write-thumbnail| K[Download thumbnail]
+    I -->|--write-subs| L[Fetch caption track, convert to WebVTT]
+    I -->|download| M[plan::build_plan]
+    M --> N[dl::download video and audio]
+    N -->|merge| O[merge::merge_video_audio]
+    N -->|--extract-audio| P[merge::convert_audio]
+    N -->|--no-merge| Q[Save streams separately]
+    O --> R[Write .info.json, record archive]
+    P --> R
+    Q --> R
+```
+
 ## References
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) - inspiration and format semantics
