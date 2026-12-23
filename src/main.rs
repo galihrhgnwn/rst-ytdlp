@@ -21,7 +21,7 @@ mod search;
 mod sig;
 mod util;
 
-#[derive(Parser)]
+#[derive(Parser, Debug)]
 #[command(
     name = "rst-ytdlp",
     version,
@@ -251,13 +251,10 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    if cli.batch_file.is_some() {
-        if let Some(p) = &cli.output {
-            if !util::has_template_placeholder(&p.to_string_lossy()) {
-                bail!("--output must contain a template placeholder (such as %(id)s) when used with --batch-file");
-            }
-        }
-    }
+    // A literal --output path would make every download overwrite the same
+    // file, so template output is required whenever more than one video is
+    // handled in a single run.
+    validate_target_output(&cli)?;
 
     let client = api::http_client(cli.proxy.as_deref(), cookie_jar)
         .context("failed to build HTTP client")?;
@@ -299,6 +296,29 @@ fn resolve_inputs(urls: &[String], batch_file: Option<&Path>) -> Result<Vec<Stri
         (false, None) => Ok(urls.to_vec()),
         (true, Some(path)) => util::read_batch_file(path),
     }
+}
+
+/// True when more than one video may be handled in a single run. A literal
+/// --output path would make every download overwrite the same file, so
+/// template output is required in this case.
+fn require_template_output(cli: &Cli) -> bool {
+    cli.batch_file.is_some() || cli.urls.len() > 1
+}
+
+/// Validate the resolved output target before the run starts.
+///
+/// When several videos are handled in one run, `--output` must be a
+/// template so each download gets its own filename; a literal path would
+/// make every video overwrite the same file.
+fn validate_target_output(cli: &Cli) -> Result<()> {
+    if require_template_output(cli) {
+        if let Some(p) = &cli.output {
+            if !util::has_template_placeholder(&p.to_string_lossy()) {
+                bail!("--output must contain a template placeholder (such as %(id)s) when used with multiple videos");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// True when the download archive records the video id.
@@ -1371,6 +1391,24 @@ mod tests {
         let spec = build_playlist_spec(None, Some(2), Some(3));
         let out = apply_playlist_items(inputs, spec.as_deref()).unwrap();
         assert_eq!(out, vec!["b".to_string(), "c".to_string()]);
+    }
+
+    #[test]
+    fn multi_url_output_requires_template_placeholder() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "out.mp4"]);
+        assert!(!require_template_output(&cli));
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s", "a", "b"]);
+        assert!(require_template_output(&cli));
+        let cli = Cli::parse_from(["rst-ytdlp", "--batch-file", "f.txt"]);
+        assert!(require_template_output(&cli));
+    }
+
+    #[test]
+    fn multi_url_literal_output_is_rejected() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "out.mp4", "a", "b"]);
+        assert!(validate_target_output(&cli).is_err());
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s", "a", "b"]);
+        assert!(validate_target_output(&cli).is_ok());
     }
 
     #[test]
