@@ -63,6 +63,8 @@ The binary is written to `target/release/rst-ytdlp`. You can copy it anywhere:
 install -m755 target/release/rst-ytdlp ~/.local/bin/
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and contribution guidelines.
+
 ## Usage
 
 ```
