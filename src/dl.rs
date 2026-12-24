@@ -138,6 +138,14 @@ pub async fn download(
         Some(pb)
     };
 
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .with_context(|| format!("cannot create output directory {}", parent.display()))?;
+        }
+    }
+
     let mut file = tokio::fs::File::create(dest)
         .await
         .context("cannot create output file")?;

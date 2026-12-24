@@ -656,6 +656,7 @@ async fn run_video(
                     }
                     let vtt = captions::xml_to_vtt(&xml)?;
                     let out = subtitle_output_path(cli, &details);
+                    util::ensure_parent_dir(&out)?;
                     std::fs::write(&out, vtt).context("failed to write the subtitle file")?;
                     if !cli.quiet {
                         println!("[rst-ytdlp] saved {}", out.display());
@@ -724,6 +725,7 @@ async fn run_video(
     if cli.write_info_json {
         let meta = info_json_output_path(cli, &details);
         let json = serde_json::to_string_pretty(&player)?;
+        util::ensure_parent_dir(&meta)?;
         std::fs::write(&meta, json).context("failed to write the info json file")?;
         if !cli.quiet {
             println!("[rst-ytdlp] saved {}", meta.display());

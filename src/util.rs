@@ -133,6 +133,22 @@ pub fn parse_size(input: &str) -> Result<u64> {
     Ok(base.saturating_mul(mult))
 }
 
+/// Create the parent directory of `path`, if any.
+///
+/// Output paths such as `--output videos/%(title)s.%(ext)s` may point into
+/// folders that do not exist yet. This helper makes those folders so the
+/// actual file write succeeds. A bare file name without a directory
+/// component is left untouched.
+pub fn ensure_parent_dir(path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("cannot create output directory {}", parent.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Read a batch file into a list of video URLs or IDs.
 ///
 /// Blank lines and lines starting with '#' are ignored. Each line is
@@ -447,6 +463,19 @@ mod tests {
         assert!(parse_index_ranges("-").is_err());
         assert!(parse_index_ranges("3-1").is_err());
         assert!(parse_index_ranges("1-").is_ok());
+    }
+
+    #[test]
+    fn ensure_parent_dir_creates_nested_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("a").join("b").join("video.mp4");
+        ensure_parent_dir(&nested).unwrap();
+        assert!(nested.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn ensure_parent_dir_skips_plain_filenames() {
+        assert!(ensure_parent_dir(Path::new("video.mp4")).is_ok());
     }
 
     #[test]
