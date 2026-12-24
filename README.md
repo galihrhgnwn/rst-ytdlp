@@ -25,7 +25,7 @@ A fast YouTube downloader written in Rust. YouTube-only command line tool, inspi
 - `--min-filesize` / `--max-filesize` skip videos whose estimated download size lies outside a range
 - `--cookies FILE` loads a Netscape-format cookie file for logged-in or region-gated downloads
 - `--skip-download` fetches metadata and saves sidecars without downloading the media streams
-- `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file`
+- `--output` templates such as `%(title)s.%(ext)s`, also with `--batch-file` and `--no-merge` (each stream gets its own extension)
 - `--write-thumbnail` saves the video thumbnail image next to the download
 - `--write-subs` saves the video's caption track as a WebVTT file next to the download
 - `--sub-lang <LANG>` selects the caption language to save (default: en; falls back to the first track)

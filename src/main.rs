@@ -763,6 +763,30 @@ fn output_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
     }
 }
 
+/// Resolve the output path for one stream of a `--no-merge` run.
+///
+/// Templates expand with the stream's own extension (for example
+/// `%(id)s.%(ext)s` becomes `<id>.mp4` for the video and `<id>.m4a`
+/// for the audio). Literal paths get their extension replaced, and
+/// without `--output` the video title is used as the base name.
+fn separate_stream_path(cli: &Cli, details: &model::VideoDetails, ext: &str) -> PathBuf {
+    match &cli.output {
+        Some(p) if util::has_template_placeholder(&p.to_string_lossy()) => PathBuf::from(
+            util::expand_output_template(&p.to_string_lossy(), details, ext, true),
+        ),
+        Some(p) => {
+            let mut out = p.clone();
+            out.set_extension(ext);
+            out
+        }
+        None => PathBuf::from(format!(
+            "{}.{}",
+            util::sanitize_filename(&details.title),
+            ext
+        )),
+    }
+}
+
 /// Resolve the output path for the video thumbnail.
 ///
 /// Templates expand with a ".jpg" extension, literal paths get their
@@ -895,12 +919,8 @@ async fn run_download(
             .ok_or_else(|| anyhow!("no video stream is available for this video"))?;
         let a = fmt::pick_audio(player)
             .ok_or_else(|| anyhow!("no audio stream is available for this video"))?;
-        let base = match &cli.output {
-            Some(p) => p.clone(),
-            None => PathBuf::from(util::sanitize_filename(&details.title)),
-        };
-        let vout = base.with_extension(v.ext());
-        let aout = base.with_extension(a.ext());
+        let vout = separate_stream_path(cli, details, v.ext());
+        let aout = separate_stream_path(cli, details, a.ext());
 
         let vurl = v
             .url
@@ -1079,6 +1099,37 @@ mod tests {
         assert_eq!(
             output_path(&cli, &sample_details(), "mp4"),
             PathBuf::from("Me at the zoo-jNQXAC9IVRw.mp4")
+        );
+    }
+
+    #[test]
+    fn separate_stream_path_expands_templates_per_extension() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "%(id)s.%(ext)s"]);
+        assert_eq!(
+            separate_stream_path(&cli, &sample_details(), "mp4"),
+            PathBuf::from("jNQXAC9IVRw.mp4")
+        );
+        assert_eq!(
+            separate_stream_path(&cli, &sample_details(), "m4a"),
+            PathBuf::from("jNQXAC9IVRw.m4a")
+        );
+    }
+
+    #[test]
+    fn separate_stream_path_replaces_extension_on_literal_path() {
+        let cli = Cli::parse_from(["rst-ytdlp", "-o", "custom.mp4"]);
+        assert_eq!(
+            separate_stream_path(&cli, &sample_details(), "webm"),
+            PathBuf::from("custom.webm")
+        );
+    }
+
+    #[test]
+    fn separate_stream_path_defaults_to_title() {
+        let cli = Cli::parse_from(["rst-ytdlp"]);
+        assert_eq!(
+            separate_stream_path(&cli, &sample_details(), "mp4"),
+            PathBuf::from("Me at the zoo.mp4")
         );
     }
 
